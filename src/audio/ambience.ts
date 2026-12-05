@@ -5,6 +5,8 @@
 export class Ambience {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainEnabled = false;
   private bubbleTimer: number | null = null;
   private suspendTimer: number | null = null;
 
@@ -18,7 +20,13 @@ export class Ambience {
     void context!.resume();
     master!.gain.cancelScheduledValues(context!.currentTime);
     master!.gain.setTargetAtTime(0.5, context!.currentTime, 0.8);
+    if (this.rainEnabled) this.applyRain(true);
     this.scheduleBubble();
+  }
+
+  setRain(enabled: boolean) {
+    this.rainEnabled = enabled;
+    if (this.context && this.master) this.applyRain(enabled);
   }
 
   stop() {
@@ -81,6 +89,42 @@ export class Ambience {
 
     this.context = context;
     this.master = master;
+  }
+
+  private applyRain(enabled: boolean) {
+    const { context, master } = this;
+    if (!context || !master) return;
+    if (enabled && !this.rainGain) {
+      const seconds = 3;
+      const buffer = context.createBuffer(1, context.sampleRate * seconds, context.sampleRate);
+      const data = buffer.getChannelData(0);
+      // Soft pink-ish rain patter noise.
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      for (let i = 0; i < data.length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = Math.max(-0.95, Math.min(0.95, (b0 + b1 + b2 + white * 0.04) * 1.4));
+      }
+      const rain = context.createBufferSource();
+      rain.buffer = buffer;
+      rain.loop = true;
+      const filter = context.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 950;
+      filter.Q.value = 0.55;
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      rain.connect(filter).connect(gain).connect(master);
+      rain.start();
+      this.rainGain = gain;
+    }
+    if (this.rainGain) {
+      this.rainGain.gain.setTargetAtTime(enabled ? 0.16 : 0, context.currentTime, 0.6);
+    }
   }
 
   private scheduleBubble() {

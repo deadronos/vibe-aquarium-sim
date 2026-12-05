@@ -57,14 +57,50 @@ export const Cabinet = ({ m }: { m: Materials }) => {
         <boxGeometry args={[TANK.width + 0.01, 0.012, TANK.depth + 0.01]} />
       </mesh>
       {/* Fish food tin. */}
-      <group position={[CABINET.width / 2 - 0.05, CABINET.height + 0.045, 0.14]}>
+      <group position={[CABINET.width / 2 - 0.045, CABINET.height + 0.045, 0.14]}>
         <mesh castShadow>
-          <cylinderGeometry args={[0.028, 0.028, 0.09, 20]} />
+          <cylinderGeometry args={[0.026, 0.026, 0.09, 20]} />
           <meshStandardMaterial color="#d8603b" roughness={0.5} />
         </mesh>
         <mesh position-y={0.05} castShadow>
-          <cylinderGeometry args={[0.03, 0.03, 0.012, 20]} />
+          <cylinderGeometry args={[0.028, 0.028, 0.012, 20]} />
           <meshStandardMaterial color="#f1e7d6" roughness={0.4} />
+        </mesh>
+      </group>
+      {/* Amber glass water-conditioner dropper bottle behind the food tin. */}
+      <group position={[CABINET.width / 2 - 0.045, CABINET.height, -0.02]}>
+        <mesh position-y={0.038} castShadow>
+          <cylinderGeometry args={[0.016, 0.016, 0.076, 16]} />
+          <meshStandardMaterial color="#5b3316" roughness={0.22} metalness={0.08} />
+        </mesh>
+        <mesh position-y={0.083} castShadow>
+          <cylinderGeometry args={[0.008, 0.013, 0.018, 14]} />
+          <meshStandardMaterial color="#5b3316" roughness={0.22} />
+        </mesh>
+        <mesh position-y={0.098} castShadow>
+          <cylinderGeometry args={[0.007, 0.008, 0.018, 12]} />
+          <meshStandardMaterial color="#202022" roughness={0.6} />
+        </mesh>
+      </group>
+      {/* Warm stoneware tea mug on a cork coaster on the left edge of the sideboard. */}
+      <group position={[-CABINET.width / 2 + 0.045, CABINET.height, 0.14]}>
+        <mesh position-y={0.003} receiveShadow>
+          <cylinderGeometry args={[0.032, 0.032, 0.006, 18]} />
+          <meshStandardMaterial color="#8f6c49" roughness={0.92} />
+        </mesh>
+        <mesh position-y={0.039} castShadow receiveShadow>
+          <cylinderGeometry args={[0.025, 0.022, 0.066, 20]} />
+          <meshStandardMaterial color="#dfd4c4" roughness={0.45} />
+        </mesh>
+        {/* Tea surface inside the mug. */}
+        <mesh position-y={0.066} rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[0.022, 16]} />
+          <meshStandardMaterial color="#5a331d" roughness={0.18} />
+        </mesh>
+        {/* Handle. */}
+        <mesh position={[-0.026, 0.04, 0]} rotation-z={Math.PI / 2} castShadow>
+          <torusGeometry args={[0.015, 0.004, 10, 18, Math.PI]} />
+          <meshStandardMaterial color="#dfd4c4" roughness={0.45} />
         </mesh>
       </group>
     </group>

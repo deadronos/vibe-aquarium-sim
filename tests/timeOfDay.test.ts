@@ -39,6 +39,14 @@ describe('lightingAt', () => {
       expect(Math.abs(a.tankLight - b.tankLight)).toBeLessThan(0.15);
     }
   });
+
+  it('softens sunlight and warms the room lamp during rain', () => {
+    const clear = lightingAt(14, 'clear');
+    const rain = lightingAt(14, 'rain');
+    expect(rain.sunIntensity).toBeLessThan(clear.sunIntensity * 0.5);
+    expect(rain.ambientIntensity).toBeLessThan(clear.ambientIntensity);
+    expect(rain.lamp).toBeGreaterThan(clear.lamp);
+  });
 });
 
 describe('clock helpers', () => {

@@ -5,7 +5,7 @@ import { TANK } from '../../config/scene';
 import { makeUnderwater } from './underwater';
 import { useDispose } from '../dispose';
 
-const { height: H, depth: D, waterLevel: WL } = TANK;
+const { width: W, height: H, depth: D, waterLevel: WL } = TANK;
 
 const pipe = (points: [number, number, number][], radius: number) =>
   new THREE.TubeGeometry(
@@ -78,6 +78,31 @@ export const FilterPipes = () => {
         <mesh position-y={-0.08}>
           <cylinderGeometry args={[0.004, 0.004, 0.02, 8]} />
           <meshBasicMaterial ref={heaterGlow} toneMapped={false} />
+        </mesh>
+      </group>
+      {/* Slim glass aquarium thermometer suction-cupped to the inside right glass. */}
+      <group position={[W / 2 - 0.018, 0.24, 0.09]}>
+        <mesh material={parts.pipeGlass} renderOrder={6}>
+          <cylinderGeometry args={[0.0045, 0.0045, 0.11, 12]} />
+        </mesh>
+        {/* White scale card inside the glass tube. */}
+        <mesh position={[-0.0008, 0.005, 0]}>
+          <boxGeometry args={[0.001, 0.082, 0.005]} />
+          <meshStandardMaterial color="#ece7dc" roughness={0.7} />
+        </mesh>
+        {/* Red alcohol bulb & column (~25 °C). */}
+        <mesh position={[0, -0.046, 0]}>
+          <sphereGeometry args={[0.0042, 10, 10]} />
+          <meshStandardMaterial color="#c9362b" roughness={0.35} />
+        </mesh>
+        <mesh position={[0, -0.014, 0]}>
+          <cylinderGeometry args={[0.0012, 0.0012, 0.062, 8]} />
+          <meshStandardMaterial color="#c9362b" roughness={0.35} />
+        </mesh>
+        {/* Dark rubber suction cup holding the thermometer to the right pane. */}
+        <mesh position={[0.009, 0.02, 0]} rotation-z={Math.PI / 2}>
+          <cylinderGeometry args={[0.009, 0.006, 0.006, 12]} />
+          <meshStandardMaterial color="#25282a" roughness={0.85} />
         </mesh>
       </group>
     </>

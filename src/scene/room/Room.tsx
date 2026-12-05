@@ -5,6 +5,7 @@ import { PALETTE, ROOM, WINDOW } from '../../config/scene';
 import { daylight } from '../daylight';
 import { fabricTexture, plasterTexture, treelineTexture, woodFloorTexture } from '../textures';
 import { useDispose } from '../dispose';
+import { WindowRain } from './WindowRain';
 
 const WALL = 0.14;
 const HALF_W = ROOM.width / 2;
@@ -244,6 +245,7 @@ export const Room = () => {
 
       <Curtain z={winFront + 0.3} />
       <Curtain z={winBack - 0.3} />
+      <WindowRain />
       <mesh position={[-HALF_W + 0.1, winTop + 0.16, WINDOW.centerZ]} rotation-x={Math.PI / 2}>
         <cylinderGeometry args={[0.012, 0.012, WINDOW.width + 1.4, 12]} />
         <meshStandardMaterial color={PALETTE.brass} metalness={0.8} roughness={0.35} />

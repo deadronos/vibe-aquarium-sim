@@ -43,8 +43,13 @@ export const CameraRig = () => {
       const { setFollowedFish, setHoveredFish } = useAquarium.getState();
       setHoveredFish(null);
       if (viewpoint === 'follow') {
-        followIndex.current = Math.floor(Math.random() * simulation.school.count);
-        setFollowedFish(followIndex.current);
+        const requested = useAquarium.getState().followedFish;
+        const count = simulation.school.count;
+        followIndex.current =
+          requested !== null && requested >= 0 && requested < count
+            ? requested
+            : Math.floor(Math.random() * count);
+        if (requested !== followIndex.current) setFollowedFish(followIndex.current);
         followHeld.current = false;
         c.smoothTime = 0.45;
         fov.current.target = BASE_FOV;
@@ -61,7 +66,16 @@ export const CameraRig = () => {
     };
     go(useAquarium.getState().viewpoint, false);
     return useAquarium.subscribe((state, previous) => {
-      if (state.viewpoint !== previous.viewpoint) go(state.viewpoint, true);
+      if (state.viewpoint !== previous.viewpoint) {
+        go(state.viewpoint, true);
+      } else if (
+        state.viewpoint === 'follow' &&
+        state.followedFish !== null &&
+        state.followedFish !== previous.followedFish
+      ) {
+        followIndex.current = state.followedFish;
+        followHeld.current = false;
+      }
     });
   }, []);
 
