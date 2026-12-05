@@ -9,6 +9,8 @@ const { width: W, depth: D, waterLevel: WL } = TANK;
 export const FeedTarget = () => {
   const onFeed = (event: ThreeEvent<MouseEvent>) => {
     if (event.delta > 6) return; // a drag, not a click
+    // Let clicks on a fish inside the tank pass through to FishView's click-to-follow handler.
+    if (event.intersections.some((hit) => hit.object.userData?.isFish === true)) return;
     event.stopPropagation();
     const local = event.point.clone().sub(new THREE.Vector3(...TANK_ORIGIN));
     simulation.food.sprinkle(local.x, local.z);

@@ -252,6 +252,7 @@ export const FishView = () => {
             meshes.current[s] = mesh ? { mesh, swim: asset.swim } : null;
           }}
           args={[asset.geometry, asset.material, SPECIES[s]!.count]}
+          userData={{ isFish: true }}
           frustumCulled={false}
           onClick={pickFish(s)}
           onPointerMove={following ? hover(s) : undefined}
