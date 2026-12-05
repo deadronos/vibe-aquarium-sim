@@ -116,7 +116,9 @@ export const Hud = () => {
       viewpoint: s.viewpoint,
       ambient: s.ambient,
       sound: s.sound,
+      weather: s.weather,
       quality: s.quality,
+      snapshotRequest: s.snapshotRequest,
       retryLoad: s.retryLoad,
       setEffectsNotice: s.setEffectsNotice,
       dismissQualityNotice: s.dismissQualityNotice,
@@ -130,6 +132,8 @@ export const Hud = () => {
   const [idle, setIdle] = useState(false);
   const [hint, setHint] = useState(true);
   const [hidden, setHidden] = useState(false);
+  const [snapshotToast, setSnapshotToast] = useState(false);
+  const lastSnapshot = useRef(state.snapshotRequest);
   const barRef = useRef<HTMLElement>(null);
   const revealRef = useRef<HTMLButtonElement>(null);
   const wasHidden = useRef(false);
@@ -142,6 +146,18 @@ export const Hud = () => {
     if (state.sound) ambience.start();
     else ambience.stop();
   }, [state.sound]);
+
+  useEffect(() => {
+    ambience.setRain(state.weather === 'rain');
+  }, [state.weather]);
+
+  useEffect(() => {
+    if (state.snapshotRequest === lastSnapshot.current) return;
+    lastSnapshot.current = state.snapshotRequest;
+    setSnapshotToast(true);
+    const timer = window.setTimeout(() => setSnapshotToast(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [state.snapshotRequest]);
 
   useEffect(() => {
     if (!state.ready) return;
@@ -203,6 +219,10 @@ export const Hud = () => {
       else if (event.key === 'a') store.setAmbient(!store.ambient);
       else if (event.key === 'h') setHidden((value) => !value);
       else if (event.key === 'm') store.toggleSound();
+      else if (event.key === 'r') store.toggleWeather();
+      else if (event.key === 'p') store.requestSnapshot();
+      else if (event.key === '[' && store.viewpoint === 'follow') store.cycleFollowedFish(-1);
+      else if (event.key === ']' && store.viewpoint === 'follow') store.cycleFollowedFish(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -293,12 +313,13 @@ export const Hud = () => {
         className={`hud__hint ${hint && state.ready ? '' : 'hud__hint--gone'}`}
         aria-hidden={controlsInactive || undefined}
       >
-        Click the water to feed · drag to look around · scroll to zoom · H hides this panel
+        Click water to feed · click a fish to follow · drag to orbit · R for rain · H hides panel
       </p>
 
       {/* The post-stack notice above says more, so this one waits while it shows. */}
       <div className="hud__toast" role="status">
-        {state.qualityNotice && !effectsNotice && (
+        {snapshotToast && !effectsNotice && <span className="hud__toast-text">Snapshot saved</span>}
+        {state.qualityNotice && !effectsNotice && !snapshotToast && (
           <button
             className="hud__toast-text"
             onClick={state.dismissQualityNotice}

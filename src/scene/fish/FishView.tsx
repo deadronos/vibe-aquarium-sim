@@ -163,6 +163,11 @@ export const FishView = () => {
     if (useAquarium.getState().hoveredFish !== index) useAquarium.getState().setHoveredFish(index);
   };
   const unhover = () => useAquarium.getState().setHoveredFish(null);
+  const pickFish = (s: number) => (event: ThreeEvent<MouseEvent>) => {
+    if (event.instanceId === undefined || event.delta > 5) return;
+    event.stopPropagation();
+    useAquarium.getState().followFish(offsets[s]! + event.instanceId);
+  };
 
   useFrame(() => {
     const { care, careNow } = useAquarium.getState();
@@ -248,6 +253,7 @@ export const FishView = () => {
           }}
           args={[asset.geometry, asset.material, SPECIES[s]!.count]}
           frustumCulled={false}
+          onClick={pickFish(s)}
           onPointerMove={following ? hover(s) : undefined}
           onPointerOut={following ? unhover : undefined}
         />

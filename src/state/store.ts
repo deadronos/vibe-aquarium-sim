@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { loadCare, saveCare, wipeGlass } from '../sim/care';
 import type { CareState, CareStorage } from '../sim/care';
+import type { Weather } from '../sim/timeOfDay';
 
 export type ClockMode = 'live' | 'cycle' | 'manual';
 export type Viewpoint = 'sofa' | 'tank' | 'glass' | 'room' | 'follow';
@@ -97,10 +98,14 @@ interface AquariumState extends QualityAuto {
   /** Shows "Switched to Lite for performance" until dismissed or quality is chosen again. */
   qualityNotice: boolean;
   sound: boolean;
+  /** Room exterior weather mood: clear sky or cozy rain on the window. */
+  weather: Weather;
   /** Incremented to ask the scene to sprinkle food at a random spot. */
   feedRequest: number;
   /** Incremented to ask the scene to tap the front glass (the fish startle). */
   tapRequest: number;
+  /** Incremented to capture a clean PNG snapshot of the canvas. */
+  snapshotRequest: number;
   /** Saved care state: algae, plant and fish growth, fish names. */
   care: CareState;
   /** Wall-clock time the care state is shown at, refreshed every minute or so. */
@@ -130,13 +135,20 @@ interface AquariumState extends QualityAuto {
   autoUpgrade: () => void;
   dismissQualityNotice: () => void;
   toggleSound: () => void;
+  setWeather: (weather: Weather) => void;
+  toggleWeather: () => void;
   requestFeed: () => void;
   requestTap: () => void;
+  requestSnapshot: () => void;
   /** Moves the care clock on to `now`. */
   tickCare: (now: number) => void;
   /** Wipes the algae off the glass and saves it. */
   wipeGlass: () => void;
   setFollowedFish: (index: number | null) => void;
+  /** Switches to Follow mode locked onto a specific fish. */
+  followFish: (index: number) => void;
+  /** Steps to the next or previous fish while in Follow mode. */
+  cycleFollowedFish: (delta: number) => void;
   setHoveredFish: (index: number | null) => void;
   setFishCount: (count: number) => void;
   setReady: () => void;
@@ -201,8 +213,10 @@ export const useAquarium = create<AquariumState>((set) => ({
   qualityRecoverAt: 0,
   qualityNotice: false,
   sound: false,
+  weather: 'clear',
   feedRequest: 0,
   tapRequest: 0,
+  snapshotRequest: 0,
   care: loadCare(careStorage(), startedAt, Math.floor(Math.random() * 2 ** 32)),
   careNow: startedAt,
   followedFish: null,
@@ -253,11 +267,17 @@ export const useAquarium = create<AquariumState>((set) => ({
     }),
   dismissQualityNotice: () => set({ qualityNotice: false }),
   toggleSound: () => set((state) => ({ sound: !state.sound })),
+  setWeather: (weather) => set({ weather }),
+  toggleWeather: () => set((state) => ({ weather: state.weather === 'clear' ? 'rain' : 'clear' })),
   requestFeed: () =>
     set((state) =>
       state.ready && state.loadError === null ? { feedRequest: state.feedRequest + 1 } : {}
     ),
   requestTap: () => set((state) => ({ tapRequest: state.tapRequest + 1 })),
+  requestSnapshot: () =>
+    set((state) =>
+      state.ready && state.loadError === null ? { snapshotRequest: state.snapshotRequest + 1 } : {}
+    ),
   tickCare: (careNow) => set({ careNow }),
   wipeGlass: () =>
     set((state) => {
@@ -267,6 +287,19 @@ export const useAquarium = create<AquariumState>((set) => ({
       return { care, careNow };
     }),
   setFollowedFish: (followedFish) => set({ followedFish }),
+  followFish: (index) =>
+    set((state) => {
+      if (state.fishCount <= 0) return {};
+      const clamped = ((index % state.fishCount) + state.fishCount) % state.fishCount;
+      return { viewpoint: 'follow', followedFish: clamped, hoveredFish: null };
+    }),
+  cycleFollowedFish: (delta) =>
+    set((state) => {
+      if (state.fishCount <= 0) return {};
+      const current = state.followedFish ?? 0;
+      const next = (((current + delta) % state.fishCount) + state.fishCount) % state.fishCount;
+      return { viewpoint: 'follow', followedFish: next, hoveredFish: null };
+    }),
   setHoveredFish: (hoveredFish) => set({ hoveredFish }),
   setFishCount: (fishCount) => set({ fishCount }),
   // Fish that arrive after a timeout still lift the veil.

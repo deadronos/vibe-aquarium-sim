@@ -17,8 +17,10 @@ import { FishLoader } from './fish/FishLoader';
 import { Lights } from './Lights';
 import { Furniture } from './room/Furniture';
 import { Room } from './room/Room';
+import { RoomAtmosphere } from './room/RoomAtmosphere';
 import { RoomContactShadows } from './room/RoomContactShadows';
 import { RenderProfiler } from './RenderProfiler';
+import { SnapshotHandler } from './SnapshotHandler';
 import {
   AQUARIUM_REFLECTION_EXCLUSION,
   RoomReflectionEnvironment,
@@ -112,7 +114,9 @@ export const Experience = () => {
       <AmbientDirector />
       <Lights />
       <Room />
+      <RoomAtmosphere />
       <Furniture />
+      <SnapshotHandler />
       {quality !== 'low' && <RoomContactShadows />}
       <group name={AQUARIUM_REFLECTION_EXCLUSION}>
         <Aquascape />

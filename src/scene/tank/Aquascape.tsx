@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { TANK_ORIGIN, substrateHeight } from '../../config/scene';
+import { TANK, TANK_ORIGIN, substrateHeight } from '../../config/scene';
 import { ANEMONE, PLANTS, ROCKS, scatter } from '../../sim/aquascape';
 import type { PlantClump } from '../../sim/aquascape';
 import { plantGrowth } from '../../sim/care';
@@ -128,6 +128,74 @@ const Anemone = () => {
   );
 };
 
+const PEBBLE_COUNT = 72;
+const PEBBLE_COLORS = ['#8f8778', '#6f6b62', '#a89a82', '#5b5d58', '#9c8b73'] as const;
+
+/** Scattered river pebbles nestled around the rocks and sand slope. */
+const RiverPebbles = () => {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const assets = useMemo(() => {
+    const geometry = new THREE.IcosahedronGeometry(0.01, 1);
+    const material = makeUnderwater(
+      new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }),
+      { caustics: true }
+    );
+    return { geometry, material };
+  }, []);
+  useDispose(assets);
+
+  useLayoutEffect(() => {
+    const inst = mesh.current;
+    if (!inst) return;
+    const random = createRandom(307);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const halfW = TANK.width / 2 - 0.05;
+    const halfD = TANK.depth / 2 - 0.05;
+
+    for (let i = 0; i < PEBBLE_COUNT; i++) {
+      // Cluster two thirds of the pebbles around rocks for natural hardscape transitions.
+      let x: number;
+      let z: number;
+      if (i < PEBBLE_COUNT * 0.68) {
+        const rock = ROCKS[i % ROCKS.length]!;
+        const angle = random.range(0, Math.PI * 2);
+        const dist = rock.radius * random.range(0.9, 2.2);
+        x = Math.max(-halfW, Math.min(halfW, rock.x + Math.cos(angle) * dist));
+        z = Math.max(-halfD, Math.min(halfD, rock.z + Math.sin(angle) * dist));
+      } else {
+        x = random.range(-halfW, halfW);
+        z = random.range(-halfD, halfD);
+      }
+      const sx = random.range(0.55, 1.5);
+      const sy = random.range(0.32, 0.68);
+      const sz = random.range(0.55, 1.4);
+      dummy.position.set(x, substrateHeight(x, z) + sy * 0.004, z);
+      dummy.rotation.set(
+        random.range(-0.25, 0.25),
+        random.range(0, Math.PI * 2),
+        random.range(-0.25, 0.25)
+      );
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      color.set(PEBBLE_COLORS[i % PEBBLE_COLORS.length]!);
+      color.offsetHSL(0, 0, random.range(-0.05, 0.05));
+      inst.setColorAt(i, color);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  }, []);
+
+  return (
+    <instancedMesh
+      ref={mesh}
+      args={[assets.geometry, assets.material, PEBBLE_COUNT]}
+      frustumCulled={false}
+    />
+  );
+};
+
 export const Aquascape = () => {
   const assets = useMemo(() => {
     const sand = makeUnderwater(
@@ -175,6 +243,7 @@ export const Aquascape = () => {
       {PLANTS.map((clump, i) => (
         <PlantClumpView key={i} clump={clump} index={i} />
       ))}
+      <RiverPebbles />
       <Anemone />
     </group>
   );

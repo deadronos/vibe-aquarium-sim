@@ -15,11 +15,12 @@ export const DaylightDriver = () => {
   const sample = useRef<Lighting | null>(null);
   const sinceSample = useRef(SAMPLE_INTERVAL);
   const cycleHour = useRef<number | null>(null);
+  const lastWeather = useRef<string | null>(null);
   const published = useRef(-1);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1);
-    const { clockMode, manualHour, displayHour, setDisplayHour } = useAquarium.getState();
+    const { clockMode, manualHour, displayHour, weather, setDisplayHour } = useAquarium.getState();
 
     if (clockMode === 'cycle') {
       cycleHour.current = wrapHour(
@@ -30,8 +31,13 @@ export const DaylightDriver = () => {
     }
 
     sinceSample.current += dt;
-    if (sinceSample.current >= SAMPLE_INTERVAL || !sample.current) {
+    if (
+      sinceSample.current >= SAMPLE_INTERVAL ||
+      !sample.current ||
+      lastWeather.current !== weather
+    ) {
       sinceSample.current = 0;
+      lastWeather.current = weather;
       const hour =
         clockMode === 'live'
           ? hourFromDate(new Date())
@@ -40,7 +46,7 @@ export const DaylightDriver = () => {
             : manualHour;
       daylight.hour = hour;
       const first = sample.current === null;
-      sample.current = lightingAt(hour);
+      sample.current = lightingAt(hour, weather);
       if (first) approachLighting(sample.current, 1);
       const minute = Math.floor(hour * 60);
       if (minute !== published.current) {

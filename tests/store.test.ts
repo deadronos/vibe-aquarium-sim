@@ -208,6 +208,27 @@ describe('simple setters', () => {
     store().setFishCount(18);
     expect(store().fishCount).toBe(18);
   });
+
+  it('toggles weather, follows a chosen fish, cycles fish, and requests snapshots', () => {
+    store().setReady();
+    store().setFishCount(5);
+
+    expect(store().weather).toBe('clear');
+    store().toggleWeather();
+    expect(store().weather).toBe('rain');
+    store().toggleWeather();
+    expect(store().weather).toBe('clear');
+
+    store().followFish(2);
+    expect(store()).toMatchObject({ viewpoint: 'follow', followedFish: 2 });
+    store().cycleFollowedFish(1);
+    expect(store().followedFish).toBe(3);
+    store().cycleFollowedFish(-4);
+    expect(store().followedFish).toBe(4);
+
+    store().requestSnapshot();
+    expect(store().snapshotRequest).toBe(1);
+  });
 });
 
 describe('formatHour', () => {

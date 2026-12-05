@@ -1,4 +1,5 @@
 export type Rgb = readonly [number, number, number];
+export type Weather = 'clear' | 'rain';
 
 export interface Lighting {
   /** Unit vector the sunlight travels along (world space). */
@@ -84,7 +85,7 @@ const sampleSky = (hour: number) => {
 };
 
 /** Pure lighting model for a given local hour; the scene maps this onto lights and materials. */
-export const lightingAt = (rawHour: number): Lighting => {
+export const lightingAt = (rawHour: number, weather: Weather = 'clear'): Lighting => {
   const hour = wrapHour(rawHour);
   const sky = sampleSky(hour);
 
@@ -105,15 +106,26 @@ export const lightingAt = (rawHour: number): Lighting => {
     (1 - smooth(TANK_OFF - 0.5, TANK_OFF + 0.25, hour));
   const night = 1 - tankRamp;
 
+  const rainy = weather === 'rain';
+  const overcastTop = mix(hex(0x0c1322), hex(0x526173), daylight);
+  const overcastHorizon = mix(hex(0x192233), hex(0x8c9aa8), daylight);
+  const skyTop = rainy ? mix(sky.top, overcastTop, 0.72) : sky.top;
+  const skyHorizon = rainy ? mix(sky.horizon, overcastHorizon, 0.72) : sky.horizon;
+  const sunColor = rainy ? mix(sky.sun, hex(0xb8c6d8), 0.65) : sky.sun;
+  const baseLamp = Math.max(
+    evening,
+    (1 - daylight) * smooth(6, 6.5, hour) * (1 - smooth(8, 9, hour)) * 0.6
+  );
+
   return {
     sunDirection: [dx / len, dy / len, dz / len],
-    sunColor: sky.sun,
-    sunIntensity: 0.15 + daylight * 3.2,
-    skyTop: sky.top,
-    skyHorizon: sky.horizon,
-    ambientColor: mix(hex(0x48506e), mix(sky.horizon, hex(0xfff4e6), 0.5), daylight),
-    ambientIntensity: 0.12 + daylight * 0.55,
-    lamp: Math.max(evening, (1 - daylight) * smooth(6, 6.5, hour) * (1 - smooth(8, 9, hour)) * 0.6),
+    sunColor,
+    sunIntensity: (0.15 + daylight * 3.2) * (rainy ? 0.34 : 1),
+    skyTop,
+    skyHorizon,
+    ambientColor: mix(hex(0x48506e), mix(skyHorizon, hex(0xfff4e6), rainy ? 0.25 : 0.5), daylight),
+    ambientIntensity: (0.12 + daylight * 0.55) * (rainy ? 0.78 : 1),
+    lamp: rainy ? Math.max(baseLamp, 0.42 + (1 - daylight) * 0.25) : baseLamp,
     tankLight: tankRamp,
     moonLight: night,
     fishActivity: 0.3 + tankRamp * 0.7,

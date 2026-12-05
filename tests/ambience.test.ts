@@ -183,4 +183,19 @@ describe('ambience', () => {
     vi.advanceTimersByTime(400);
     expect(context!.nodes.length).toBe(before + 2);
   });
+
+  it('lazily builds and fades the rain layer when weather toggles', () => {
+    const ambience = new Ambience();
+    ambience.start();
+    const [context] = FakeAudioContext.instances;
+    const before = context!.nodes.length;
+
+    ambience.setRain(true);
+    expect(context!.nodes.length).toBeGreaterThan(before);
+    const rainGain = context!.nodes.at(-1)! as FakeNode & { gain: ReturnType<typeof param> };
+    expect(rainGain.gain.calls.at(-1)).toEqual(['target', 0.16, 1, 0.6]);
+
+    ambience.setRain(false);
+    expect(rainGain.gain.calls.at(-1)).toEqual(['target', 0, 1, 0.6]);
+  });
 });
