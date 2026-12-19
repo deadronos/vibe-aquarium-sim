@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Ambience } from '../audio/ambience';
+import { ambience } from '../audio/ambience';
 import { SPECIES } from '../sim/species';
 import { useReducedMotion } from '../state/motion';
 import { useShallow } from 'zustand/react/shallow';
@@ -31,7 +31,6 @@ const VIEWS: { id: Viewpoint; label: string; key: string; Icon: ComponentType }[
   { id: 'follow', label: 'Follow a fish', key: '5', Icon: FollowIcon },
 ];
 
-const ambience = new Ambience();
 const IDLE_MS = 7000;
 const NOTICE_MS = 8000;
 
