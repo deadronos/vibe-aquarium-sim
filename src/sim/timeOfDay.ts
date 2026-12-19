@@ -84,6 +84,59 @@ const sampleSky = (hour: number) => {
   return { top: last.top, horizon: last.horizon, sun: last.sun };
 };
 
+/** Pure sky mood factors used by the exterior sky shader (clouds, sun/moon glow, stars). */
+export interface SkyMood {
+  /** 0..1 daylight factor (0 at night, 1 in full day). */
+  daylight: number;
+  /** 0..1 night factor (inverse of daylight). */
+  night: number;
+  /** 0..1 visibility of stars in the window sky. */
+  starVisibility: number;
+  /** 0..1 cloud coverage density. */
+  cloudCover: number;
+  /** 0..1 strength of the sun disc & glow. */
+  sunGlow: number;
+  /** 0..1 strength of the moon disc & glow. */
+  moonGlow: number;
+  /** 0..1 normalized sun/moon height across the window sky plane (0 = horizon, 1 = high). */
+  skyBodyY: number;
+  /** 0..1 horizontal position across the window sky plane (0 = back/north, 1 = front/south). */
+  skyBodyX: number;
+}
+
+export const skyMoodAt = (rawHour: number, weather: Weather = 'clear'): SkyMood => {
+  const hour = wrapHour(rawHour);
+  const daylight =
+    smooth(SUNRISE - 0.6, SUNRISE + 1.2, hour) * (1 - smooth(SUNSET - 1.2, SUNSET + 0.5, hour));
+  const night = 1 - daylight;
+  const rainy = weather === 'rain';
+  const clearFactor = rainy ? 0.12 : 1;
+
+  // Sun travels across the left-wall window during the day.
+  const sunArc = clamp01((hour - SUNRISE) / (SUNSET - SUNRISE));
+  // Moon travels across the sky between sunset and sunrise.
+  const nightHour = hour >= SUNSET ? hour - SUNSET : hour + 24 - SUNSET;
+  const nightSpan = 24 - (SUNSET - SUNRISE);
+  const moonArc = clamp01(nightHour / nightSpan);
+
+  const isDay = daylight > 0.35;
+  const bodyArc = isDay ? sunArc : moonArc;
+  // Kept inside the visible upper band of the living-room window sky plane.
+  const skyBodyY = 0.43 + Math.sin(bodyArc * Math.PI) * 0.11;
+  const skyBodyX = 0.41 + bodyArc * 0.16;
+
+  return {
+    daylight,
+    night,
+    starVisibility: Math.pow(night, 1.4) * (rainy ? 0.08 : 1),
+    cloudCover: rainy ? 0.88 : 0.32 + (1 - daylight) * 0.08,
+    sunGlow: daylight * clearFactor,
+    moonGlow: night * (rainy ? 0.2 : 0.9),
+    skyBodyY,
+    skyBodyX,
+  };
+};
+
 /** Pure lighting model for a given local hour; the scene maps this onto lights and materials. */
 export const lightingAt = (rawHour: number, weather: Weather = 'clear'): Lighting => {
   const hour = wrapHour(rawHour);

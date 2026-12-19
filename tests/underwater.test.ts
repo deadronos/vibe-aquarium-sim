@@ -25,7 +25,12 @@ describe('underwater material patch', () => {
       '#include <project_vertex>',
     ])
       expect(vertexShader).toContain(hook);
-    for (const hook of ['#include <common>', '#include <opaque_fragment>'])
+    for (const hook of [
+      '#include <common>',
+      '#include <map_fragment>',
+      '#include <normal_fragment_maps>',
+      '#include <opaque_fragment>',
+    ])
       expect(fragmentShader).toContain(hook);
   });
 
@@ -90,6 +95,26 @@ describe('underwater material patch', () => {
     expect(key(sway)).not.toBe(key());
     expect(key(sway)).not.toBe(key({ ...sway, vertexDeform: 'transformed.y += uSway;' }));
     expect(key({ vertexHead: 'a', vertexDeform: 'b' })).not.toBe(key({ vertexHead: 'ab' }));
+    expect(key({ fragmentColor: 'diffuseColor.rgb *= 0.9;' })).not.toBe(key());
+    expect(key({ fragmentNormal: 'normal = normalize(normal);' })).not.toBe(key());
+  });
+
+  it('injects fragment color and normal hooks at the standard shader slots', () => {
+    const shader = compile(
+      makeUnderwater(new THREE.MeshStandardMaterial(), {
+        fragmentHead: 'float detailHelper() { return 0.5; }',
+        fragmentColor: 'diffuseColor.rgb *= detailHelper();',
+        fragmentNormal: 'normal = normalize(normal + vec3(0.0, 0.01, 0.0));',
+      })
+    );
+    const fragment = shader.fragmentShader;
+    expect(fragment.indexOf('float detailHelper()')).toBeLessThan(fragment.indexOf('void main'));
+    expect(fragment.indexOf('diffuseColor.rgb *= detailHelper();')).toBeGreaterThan(
+      fragment.indexOf('#include <map_fragment>')
+    );
+    expect(fragment.indexOf('normal = normalize(normal + vec3(0.0, 0.01, 0.0));')).toBeGreaterThan(
+      fragment.indexOf('#include <normal_fragment_maps>')
+    );
   });
 
   it('bounds the water by the tank, from the inner floor to the surface', () => {

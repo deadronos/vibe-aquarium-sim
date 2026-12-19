@@ -79,17 +79,49 @@ const DUST_FRAG = /* glsl */ `
   }
 `;
 
+const SUNBEAM_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+/** Soft volumetric shaft fading cleanly along the ray and across both edges. */
+const SUNBEAM_FRAG = /* glsl */ `
+  uniform float uOpacity;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+    float along = smoothstep(0.0, 0.14, vUv.x) * pow(1.0 - smoothstep(0.18, 1.0, vUv.x), 1.65);
+    float across = sin(clamp(vUv.y, 0.0, 1.0) * 3.14159);
+    across = pow(across, 2.2);
+    float streak = 0.78 + 0.22 * sin(vUv.y * 19.0);
+    float alpha = along * across * streak * uOpacity;
+    gl_FragColor = vec4(uColor * alpha, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
 const DAY_CAUSTIC = new THREE.Color('#66cbb8');
 const NIGHT_CAUSTIC = new THREE.Color('#3b6fc2');
+const BEAM_AXIS_X = new THREE.Vector3(1, 0, 0);
+const BEAM_DIR = new THREE.Vector3();
+const BEAM_QUAT = new THREE.Quaternion();
+const BEAM_LENGTH = 3.2;
 
 /**
- * Room-scale atmosphere: subtle tank caustic spill on the wall behind the aquarium, and
- * sunlit dust motes drifting through the window beam during clear daytime hours.
+ * Room-scale atmosphere: subtle tank caustic spill on the wall behind the aquarium, soft
+ * volumetric sunbeams through the window, and sunlit dust motes drifting in clear daytime hours.
  */
 export const RoomAtmosphere = () => {
   const quality = useAquarium((state) => state.quality);
   const animTime = useRef(0);
   const dustOpacity = useRef(0);
+  const beamOpacity = useRef(0);
+  const beamGroup = useRef<THREE.Group>(null);
 
   const assets = useMemo(() => {
     const causticMaterial = new THREE.ShaderMaterial({
@@ -135,7 +167,23 @@ export const RoomAtmosphere = () => {
       blending: THREE.AdditiveBlending,
     });
 
-    return { causticMaterial, dustGeometry, dustMaterial };
+    const beamGeometry = new THREE.PlaneGeometry(BEAM_LENGTH, WINDOW.height * 0.96);
+    // Anchor at the window pane so rotation swings the shaft into the room around the opening.
+    beamGeometry.translate(BEAM_LENGTH / 2, 0, 0);
+    const beamMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color('#ffe9c4') },
+      },
+      vertexShader: SUNBEAM_VERT,
+      fragmentShader: SUNBEAM_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+
+    return { causticMaterial, dustGeometry, dustMaterial, beamGeometry, beamMaterial };
   }, []);
   useDispose(assets);
 
@@ -152,13 +200,29 @@ export const RoomAtmosphere = () => {
     assets.causticMaterial.uniforms.uTime!.value = animTime.current;
     assets.causticMaterial.uniforms.uStrength!.value = strength;
 
-    // Sunlit dust motes: only visible in clear weather when strong sun enters the window.
+    // Sunlit dust motes & volumetric sunbeams: only visible in clear weather when sun enters.
     const isClear = useAquarium.getState().weather === 'clear';
-    const sunTarget = isClear ? Math.max(0, (daylight.sunIntensity - 0.9) / 2.4) * 0.22 : 0;
-    dustOpacity.current += (sunTarget - dustOpacity.current) * (1 - Math.exp(-dt * 2));
+    const sunNorm = Math.max(0, (daylight.sunIntensity - 0.85) / 2.45);
+    const ease = 1 - Math.exp(-dt * 2);
+    const dustTarget = isClear ? sunNorm * 0.22 : 0;
+    dustOpacity.current += (dustTarget - dustOpacity.current) * ease;
     assets.dustMaterial.uniforms.uTime!.value = animTime.current;
     assets.dustMaterial.uniforms.uOpacity!.value = dustOpacity.current;
     (assets.dustMaterial.uniforms.uColor!.value as THREE.Color).copy(daylight.sunColor);
+
+    const beamTarget = isClear ? sunNorm * 0.16 : 0;
+    beamOpacity.current += (beamTarget - beamOpacity.current) * ease;
+    assets.beamMaterial.uniforms.uOpacity!.value = beamOpacity.current;
+    (assets.beamMaterial.uniforms.uColor!.value as THREE.Color).copy(daylight.sunColor);
+    const beams = beamGroup.current;
+    if (beams) {
+      BEAM_DIR.copy(daylight.sunDirection);
+      // Ensure rays always travel inward (+x) from the left-wall window.
+      if (BEAM_DIR.x < 0.2) BEAM_DIR.x = 0.2;
+      BEAM_DIR.normalize();
+      BEAM_QUAT.setFromUnitVectors(BEAM_AXIS_X, BEAM_DIR);
+      beams.quaternion.copy(BEAM_QUAT);
+    }
   });
 
   return (
@@ -171,12 +235,28 @@ export const RoomAtmosphere = () => {
         <planeGeometry args={[TANK.width * 1.9, TANK.height * 2.1]} />
       </mesh>
       {quality !== 'low' && (
-        <points
-          geometry={assets.dustGeometry}
-          material={assets.dustMaterial}
-          frustumCulled={false}
-          renderOrder={3}
-        />
+        <>
+          <group
+            ref={beamGroup}
+            position={[-ROOM.width / 2 + 0.02, WINDOW.centerY, WINDOW.centerZ]}
+          >
+            {[-0.44, 0, 0.44].map((offsetZ, i) => (
+              <mesh
+                key={i}
+                position={[0, 0, offsetZ]}
+                geometry={assets.beamGeometry}
+                material={assets.beamMaterial}
+                renderOrder={3}
+              />
+            ))}
+          </group>
+          <points
+            geometry={assets.dustGeometry}
+            material={assets.dustMaterial}
+            frustumCulled={false}
+            renderOrder={3}
+          />
+        </>
       )}
     </group>
   );
