@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hourFromDate, lightingAt, wrapHour } from '../src/sim/timeOfDay';
+import { hourFromDate, lightingAt, skyMoodAt, wrapHour } from '../src/sim/timeOfDay';
 
 describe('lightingAt', () => {
   it('is bright with the tank light on in the afternoon', () => {
@@ -57,5 +57,31 @@ describe('clock helpers', () => {
 
   it('reads fractional hours from a date', () => {
     expect(hourFromDate(new Date(2026, 0, 1, 18, 30))).toBeCloseTo(18.5);
+  });
+});
+
+describe('skyMoodAt', () => {
+  it('shows sun glow and hides stars during a clear afternoon', () => {
+    const mood = skyMoodAt(13, 'clear');
+    expect(mood.sunGlow).toBeGreaterThan(0.95);
+    expect(mood.moonGlow).toBeLessThan(0.05);
+    expect(mood.starVisibility).toBeLessThan(0.01);
+    expect(mood.cloudCover).toBeLessThan(0.5);
+  });
+
+  it('shows stars and moon glow on a clear night', () => {
+    const mood = skyMoodAt(2, 'clear');
+    expect(mood.starVisibility).toBeGreaterThan(0.95);
+    expect(mood.moonGlow).toBeGreaterThan(0.8);
+    expect(mood.sunGlow).toBeLessThan(0.01);
+  });
+
+  it('thickens clouds and dims stars, sun, and moon during rain', () => {
+    const dayRain = skyMoodAt(13, 'rain');
+    const nightRain = skyMoodAt(2, 'rain');
+    expect(dayRain.cloudCover).toBeGreaterThan(0.8);
+    expect(dayRain.sunGlow).toBeLessThan(0.2);
+    expect(nightRain.starVisibility).toBeLessThan(0.15);
+    expect(nightRain.moonGlow).toBeLessThan(0.3);
   });
 });

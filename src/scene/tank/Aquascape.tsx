@@ -29,14 +29,141 @@ const SWAY = /* glsl */ `
 }
 `;
 
-// The sway amount is a uniform, so every plant kind and the anemone share one program.
-const plantMaterial = (sway: number) =>
+const LEAF_VERT_HEAD = /* glsl */ `
+uniform float uSway;
+varying vec2 vLeafUv;
+varying float vLeafSeed;
+`;
+
+const LEAF_VERT = /* glsl */ `
+${SWAY}
+vLeafUv = uv;
+vLeafSeed = fract(sin(dot(instanceMatrix[3].xz, vec2(127.1, 311.7))) * 43758.5453);
+`;
+
+const LEAF_FRAG_HEAD = /* glsl */ `
+varying vec2 vLeafUv;
+varying float vLeafSeed;
+`;
+
+const LEAF_FRAG_COLOR = /* glsl */ `
+{
+  float u = vLeafUv.x;
+  float v = vLeafUv.y;
+  float mid = abs(u - 0.5) * 2.0;
+  // Central midrib vein and soft diagonal lateral veins.
+  float midrib = smoothstep(0.13, 0.02, mid) * (1.0 - v * 0.35);
+  float lateral = pow(max(0.0, sin((v * 26.0 - mid * 5.5) * 3.14159) * 0.5 + 0.5), 10.0);
+  lateral *= smoothstep(0.05, 0.25, mid) * smoothstep(0.95, 0.6, mid) * 0.35;
+  // Gentle edge darkening and tip brightness.
+  float edgeShade = 1.0 - smoothstep(0.55, 1.0, mid) * 0.22;
+  float hueShift = (vLeafSeed - 0.5) * 0.16;
+  vec3 tint = vec3(1.0 + hueShift * 0.8, 1.0 + hueShift * 0.4, 1.0 - hueShift * 0.6);
+  vec3 veinColor = mix(diffuseColor.rgb * 1.24, vec3(0.58, 0.78, 0.42), 0.32);
+  diffuseColor.rgb = mix(diffuseColor.rgb * tint * edgeShade, veinColor, clamp(midrib * 0.55 + lateral, 0.0, 0.65));
+}
+`;
+
+const ROCK_VERT_HEAD = /* glsl */ `
+varying vec3 vRockLocal;
+varying vec3 vRockNormal;
+`;
+
+const ROCK_VERT = /* glsl */ `
+vRockLocal = position;
+vRockNormal = normalize(mat3(modelMatrix) * objectNormal);
+`;
+
+const ROCK_FRAG_HEAD = /* glsl */ `
+varying vec3 vRockLocal;
+varying vec3 vRockNormal;
+
+float rockHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float rockNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(
+      mix(rockHash(i + vec3(0, 0, 0)), rockHash(i + vec3(1, 0, 0)), f.x),
+      mix(rockHash(i + vec3(0, 1, 0)), rockHash(i + vec3(1, 1, 0)), f.x),
+      f.y
+    ),
+    mix(
+      mix(rockHash(i + vec3(0, 0, 1)), rockHash(i + vec3(1, 0, 1)), f.x),
+      mix(rockHash(i + vec3(0, 1, 1)), rockHash(i + vec3(1, 1, 1)), f.x),
+      f.y
+    ),
+    f.z
+  );
+}
+
+float rockFbm(vec3 p) {
+  float value = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    value += amp * rockNoise(p);
+    p *= 2.07;
+    amp *= 0.5;
+  }
+  return value;
+}
+
+float rockTriplanar(vec3 p, vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= max(w.x + w.y + w.z, 1e-4);
+  float nx = rockFbm(vec3(p.y, p.z, 0.3));
+  float ny = rockFbm(vec3(p.x, p.z, 1.7));
+  float nz = rockFbm(vec3(p.x, p.y, 2.9));
+  return nx * w.x + ny * w.y + nz * w.z;
+}
+`;
+
+const ROCK_FRAG_COLOR = /* glsl */ `
+{
+  vec3 p = vUwWorld * 18.0;
+  vec3 rn = normalize(vRockNormal);
+  float grain = rockTriplanar(p, rn);
+  float fine = rockNoise(p * 3.4);
+  float strata = sin(vRockLocal.y * 28.0 + grain * 4.5) * 0.5 + 0.5;
+  float detail = mix(0.76, 1.24, grain * 0.65 + strata * 0.2 + fine * 0.15);
+  // Subtle mossy tint on upward-facing facets.
+  float moss = smoothstep(0.55, 0.92, rn.y) * smoothstep(0.45, 0.78, grain) * 0.24;
+  vec3 mossColor = vec3(0.24, 0.36, 0.2);
+  diffuseColor.rgb = mix(diffuseColor.rgb * detail, mossColor, moss);
+}
+`;
+
+const ROCK_FRAG_NORMAL = /* glsl */ `
+{
+  vec3 p = vUwWorld * 22.0;
+  vec3 rn = normalize(vRockNormal);
+  float eps = 0.08;
+  float h0 = rockTriplanar(p, rn);
+  float hx = rockTriplanar(p + vec3(eps, 0.0, 0.0), rn) - h0;
+  float hy = rockTriplanar(p + vec3(0.0, eps, 0.0), rn) - h0;
+  float hz = rockTriplanar(p + vec3(0.0, 0.0, eps), rn) - h0;
+  vec3 gradWorld = vec3(hx, hy, hz) * 1.4;
+  vec3 gradView = (viewMatrix * vec4(gradWorld, 0.0)).xyz;
+  normal = normalize(normal - gradView);
+}
+`;
+
+// The sway amount is a uniform, so every plant kind shares one program.
+const plantMaterial = (sway: number, leafDetail = true) =>
   makeUnderwater(
     new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.65 }),
     {
       caustics: true,
-      vertexHead: 'uniform float uSway;',
-      vertexDeform: SWAY,
+      vertexHead: leafDetail ? LEAF_VERT_HEAD : 'uniform float uSway;',
+      vertexDeform: leafDetail ? LEAF_VERT : SWAY,
+      fragmentHead: leafDetail ? LEAF_FRAG_HEAD : undefined,
+      fragmentColor: leafDetail ? LEAF_FRAG_COLOR : undefined,
       uniforms: { uSway: { value: sway } },
     }
   );
@@ -87,7 +214,7 @@ const Anemone = () => {
     () => ({
       tentacle: buildAnemoneTentacle(),
       column: new THREE.CylinderGeometry(0.034, 0.03, ANEMONE.height * 0.5, 14),
-      tentacleMaterial: plantMaterial(0.18),
+      tentacleMaterial: plantMaterial(0.18, false),
       columnMaterial: makeUnderwater(
         new THREE.MeshStandardMaterial({ color: '#c98a6a', roughness: 0.7 }),
         { caustics: true }
@@ -233,7 +360,14 @@ export const Aquascape = () => {
     );
     const stone = makeUnderwater(
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }),
-      { caustics: true }
+      {
+        caustics: true,
+        vertexHead: ROCK_VERT_HEAD,
+        vertexDeform: ROCK_VERT,
+        fragmentHead: ROCK_FRAG_HEAD,
+        fragmentColor: ROCK_FRAG_COLOR,
+        fragmentNormal: ROCK_FRAG_NORMAL,
+      }
     );
     const bark = barkTexture().clone();
     bark.repeat.set(2, 1);

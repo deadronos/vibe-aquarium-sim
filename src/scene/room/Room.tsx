@@ -2,6 +2,9 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { PALETTE, ROOM, WINDOW } from '../../config/scene';
+import { skyMoodAt } from '../../sim/timeOfDay';
+import { prefersReducedMotion } from '../../state/motion';
+import { useAquarium } from '../../state/store';
 import { daylight } from '../daylight';
 import { fabricTexture, plasterTexture, treelineTexture, woodFloorTexture } from '../textures';
 import { useDispose } from '../dispose';
@@ -14,7 +17,124 @@ const HALF_D = ROOM.depth / 2;
 const skyUniforms = {
   uTop: { value: daylight.skyTop },
   uHorizon: { value: daylight.skyHorizon },
+  uSunColor: { value: daylight.sunColor },
+  uTime: { value: 0 },
+  uCloudCover: { value: 0.32 },
+  uStarVisibility: { value: 0 },
+  uSunGlow: { value: 1 },
+  uMoonGlow: { value: 0 },
+  uSkyBodyPos: { value: new THREE.Vector2(0.5, 0.7) },
+  uRain: { value: 0 },
 };
+
+const SKY_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SKY_FRAG = /* glsl */ `
+  uniform vec3 uTop;
+  uniform vec3 uHorizon;
+  uniform vec3 uSunColor;
+  uniform float uTime;
+  uniform float uCloudCover;
+  uniform float uStarVisibility;
+  uniform float uSunGlow;
+  uniform float uMoonGlow;
+  uniform vec2 uSkyBodyPos;
+  uniform float uRain;
+  varying vec2 vUv;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.5);
+    return fract(p.x * p.y);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.05 + vec2(11.3, 7.1);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec3 col = mix(uHorizon, uTop, smoothstep(0.12, 0.95, vUv.y)) * 1.2;
+
+    // Aspect-corrected coordinate for round sun/moon/stars on the 30×16 sky plane.
+    vec2 aspect = vec2(1.875, 1.0);
+    vec2 dBody = (vUv - uSkyBodyPos) * aspect;
+    float dist = length(dBody);
+
+    // Twinkling stars above the horizon at night.
+    if (uStarVisibility > 0.01) {
+      vec2 starGrid = vUv * vec2(170.0, 96.0);
+      vec2 cell = floor(starGrid);
+      vec2 gv = fract(starGrid) - 0.5;
+      float rnd = hash21(cell);
+      if (rnd > 0.925) {
+        float twinkle = 0.65 + 0.35 * sin(uTime * (1.2 + rnd * 2.0) + rnd * 50.0);
+        float star = smoothstep(0.22, 0.02, length(gv)) * twinkle;
+        float horizonMask = smoothstep(0.26, 0.44, vUv.y);
+        col += vec3(0.84, 0.9, 1.0) * star * horizonMask * uStarVisibility * 1.35;
+      }
+    }
+
+    // Sun disc and atmospheric corona glow.
+    if (uSunGlow > 0.01) {
+      float corona = exp(-dist * 5.2) * 0.68;
+      float disc = smoothstep(0.055, 0.032, dist) * 1.5;
+      col += uSunColor * (corona + disc) * uSunGlow;
+    }
+
+    // Soft moon disc and cool halo at night.
+    if (uMoonGlow > 0.01) {
+      float halo = exp(-dist * 8.0) * 0.42;
+      float disc = smoothstep(0.038, 0.024, dist);
+      // Slight crescent shadow.
+      float shade = smoothstep(0.016, 0.036, length(dBody - vec2(0.016, 0.01)));
+      col += vec3(0.78, 0.86, 1.0) * (halo + disc * shade * 1.25) * uMoonGlow;
+    }
+
+    // Soft drifting procedural clouds (scaled so clear puffs fit cleanly inside the window).
+    vec2 cloudUv = vUv * vec2(9.0, 5.5) + vec2(uTime * 0.03, 0.0);
+    float n = fbm(cloudUv);
+    float threshold = mix(0.6, 0.28, uCloudCover);
+    float clouds = smoothstep(threshold, threshold + 0.24, n);
+    clouds *= smoothstep(0.24, 0.42, vUv.y);
+    vec3 cloudDay = mix(vec3(0.96, 0.97, 0.99), uSunColor * 1.08, 0.28);
+    vec3 cloudNight = vec3(0.19, 0.25, 0.36);
+    vec3 cloudRain = mix(vec3(0.28, 0.33, 0.39), uHorizon * 1.15, 0.5);
+    float brightness = clamp(length(uHorizon) * 0.68, 0.0, 1.0);
+    vec3 cloudColor = mix(cloudNight, cloudDay, brightness);
+    cloudColor = mix(cloudColor, cloudRain, uRain * 0.78);
+    // Warm sunlit rim around clouds near the sun/moon.
+    float rim = exp(-dist * 3.8) * (uSunGlow * 0.5 + uMoonGlow * 0.2);
+    cloudColor += uSunColor * rim * 0.55;
+    col = mix(col, cloudColor, clouds * mix(0.7, 0.88, uRain));
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
 
 const TREE_TINT = new THREE.Color(0.55, 0.75, 0.5);
 
@@ -109,19 +229,8 @@ export const Room = () => {
       }),
       sky: new THREE.ShaderMaterial({
         uniforms: skyUniforms,
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform vec3 uTop;
-          uniform vec3 uHorizon;
-          varying vec2 vUv;
-          void main() {
-            gl_FragColor = vec4(mix(uHorizon, uTop, smoothstep(0.15, 0.95, vUv.y)) * 1.25, 1.0);
-            #include <colorspace_fragment>
-          }
-        `,
+        vertexShader: SKY_VERT,
+        fragmentShader: SKY_FRAG,
         depthWrite: false,
       }),
       trees: new THREE.MeshBasicMaterial({
@@ -134,7 +243,21 @@ export const Room = () => {
   }, []);
   useDispose(materials);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1);
+    const weather = useAquarium.getState().weather;
+    const mood = skyMoodAt(daylight.hour, weather);
+    if (!prefersReducedMotion()) skyUniforms.uTime.value += dt;
+    const rainTarget = weather === 'rain' ? 1 : 0;
+    const ease = 1 - Math.exp(-dt * 2.5);
+    skyUniforms.uRain.value += (rainTarget - skyUniforms.uRain.value) * ease;
+    skyUniforms.uCloudCover.value += (mood.cloudCover - skyUniforms.uCloudCover.value) * ease;
+    skyUniforms.uStarVisibility.value +=
+      (mood.starVisibility - skyUniforms.uStarVisibility.value) * ease;
+    skyUniforms.uSunGlow.value += (mood.sunGlow - skyUniforms.uSunGlow.value) * ease;
+    skyUniforms.uMoonGlow.value += (mood.moonGlow - skyUniforms.uMoonGlow.value) * ease;
+    skyUniforms.uSkyBodyPos.value.set(mood.skyBodyX, mood.skyBodyY);
+
     materials.trees.color
       .copy(daylight.skyHorizon)
       .lerp(daylight.skyTop, 0.5)
@@ -236,11 +359,11 @@ export const Room = () => {
         <planeGeometry args={[30, 16]} />
       </mesh>
       <mesh
-        position={[-HALF_W - 4, 0.35, WINDOW.centerZ]}
+        position={[-HALF_W - 4, -0.55, WINDOW.centerZ]}
         rotation-y={Math.PI / 2}
         material={materials.trees}
       >
-        <planeGeometry args={[14, 6]} />
+        <planeGeometry args={[14, 4.4]} />
       </mesh>
 
       <Curtain z={winFront + 0.3} />

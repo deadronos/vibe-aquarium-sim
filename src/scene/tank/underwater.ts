@@ -97,7 +97,13 @@ export interface UnderwaterOptions {
   vertexHead?: string;
   /** GLSL run right after `transformed` is set up, to deform geometry. */
   vertexDeform?: string;
-  /** Extra uniforms for the deform code. Per material, so materials can share one program. */
+  /** Extra GLSL declared in the fragment shader (helpers, uniforms, varyings). */
+  fragmentHead?: string;
+  /** GLSL run right after `map_fragment` to modulate `diffuseColor` (e.g. rock grain, leaf veins). */
+  fragmentColor?: string;
+  /** Extra GLSL run right after `normal_fragment_maps` to perturb `normal`. */
+  fragmentNormal?: string;
+  /** Extra uniforms for the custom GLSL. Per material, so materials can share one program. */
   uniforms?: Record<string, THREE.IUniform>;
 }
 
@@ -109,8 +115,22 @@ const patchIds = new Map<string, number>();
  * patches match share one compiled program (three adds its own defines, such as maps or vertex
  * colours, on top) and different patches never share one.
  */
-const patchKey = ({ caustics = false, vertexHead = '', vertexDeform = '' }: UnderwaterOptions) => {
-  const patch = `${caustics ? 'caustics' : 'plain'}\0${vertexHead}\0${vertexDeform}`;
+const patchKey = ({
+  caustics = false,
+  vertexHead = '',
+  vertexDeform = '',
+  fragmentHead = '',
+  fragmentColor = '',
+  fragmentNormal = '',
+}: UnderwaterOptions) => {
+  const patch = [
+    caustics ? 'caustics' : 'plain',
+    vertexHead,
+    vertexDeform,
+    fragmentHead,
+    fragmentColor,
+    fragmentNormal,
+  ].join('\0');
   let id = patchIds.get(patch);
   if (id === undefined) {
     id = patchIds.size;
@@ -135,7 +155,15 @@ export const makeUnderwater = <T extends THREE.Material>(
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${options.vertexDeform ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX_WORLD}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${FRAGMENT_HEAD}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\n${FRAGMENT_HEAD}\n${options.fragmentHead ?? ''}`
+      )
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${options.fragmentColor ?? ''}`)
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>\n${options.fragmentNormal ?? ''}`
+      )
       .replace('#include <opaque_fragment>', FRAGMENT_APPLY(options.caustics ?? false));
   };
   material.customProgramCacheKey = () => key;

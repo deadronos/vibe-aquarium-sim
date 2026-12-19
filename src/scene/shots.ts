@@ -12,18 +12,40 @@ export type Shot = {
   fit?: number;
   /** Fraction of each half-screen kept clear of the fitted cabinet. */
   margin?: number;
+  /** Optional framing box override (e.g. keep the sofa shot seated in front of the backrest). */
+  reach?: Box;
 };
 
 const [TX, TY, TZ] = TANK_ORIGIN;
 const TANK_MID_Y = TY + TANK.waterLevel / 2;
 
+const BOUNDARY_INSET = 0.25;
+/** Where the camera may go: the room, inset from the walls, floor and ceiling. */
+export const REACH: Box = {
+  min: [-ROOM.width / 2 + BOUNDARY_INSET, 0.3, -ROOM.depth / 2 + BOUNDARY_INSET],
+  max: [
+    ROOM.width / 2 - BOUNDARY_INSET,
+    ROOM.height - BOUNDARY_INSET,
+    ROOM.depth / 2 - BOUNDARY_INSET,
+  ],
+};
+
+/** Keeps narrow-screen sofa framing seated on the sofa instead of behind its backrest. */
+const SOFA_REACH: Box = {
+  min: REACH.min,
+  max: [REACH.max[0], REACH.max[1], 1.65],
+};
+
 export const SHOTS: Record<Exclude<Viewpoint, 'follow'>, Shot> = {
   sofa: {
-    position: [0.55, 1.38, 2.3],
-    target: [TX - 0.05, TANK_MID_Y + 0.08, TZ],
-    range: 2.6,
-    bokeh: 1.2,
-    fit: 0.3,
+    // Seated on the sofa's right side looking past the throw pillow and coffee table.
+    position: [0.68, 1.04, 1.56],
+    target: [-0.08, TANK_MID_Y - 0.08, TZ],
+    range: 2.3,
+    bokeh: 1.1,
+    fit: 0.12,
+    margin: 0.04,
+    reach: SOFA_REACH,
   },
   tank: {
     position: [0.1, TANK_MID_Y + 0.08, TZ + 1.35],
@@ -49,17 +71,6 @@ export const SHOTS: Record<Exclude<Viewpoint, 'follow'>, Shot> = {
   },
 };
 
-const BOUNDARY_INSET = 0.25;
-/** Where the camera may go: the room, inset from the walls, floor and ceiling. */
-export const REACH: Box = {
-  min: [-ROOM.width / 2 + BOUNDARY_INSET, 0.3, -ROOM.depth / 2 + BOUNDARY_INSET],
-  max: [
-    ROOM.width / 2 - BOUNDARY_INSET,
-    ROOM.height - BOUNDARY_INSET,
-    ROOM.depth / 2 - BOUNDARY_INSET,
-  ],
-};
-
 /** Cabinet and tank, floor to lid, widened by `pad` either side. */
 export const shotSubject = (pad: number): Box => ({
   min: [TX - CABINET.width / 2 - pad, 0, TZ - CABINET.depth / 2],
@@ -70,7 +81,14 @@ export const shotSubject = (pad: number): Box => ({
 export const frameFor = (shot: Shot, aspect: number): Framing =>
   shot.fit === undefined
     ? { position: [...shot.position], fov: BASE_FOV }
-    : frameShot(shot.position, shot.target, shotSubject(shot.fit), aspect, REACH, shot.margin);
+    : frameShot(
+        shot.position,
+        shot.target,
+        shotSubject(shot.fit),
+        aspect,
+        shot.reach ?? REACH,
+        shot.margin
+      );
 
 const FRONT_GLASS_Z = TZ + TANK.depth / 2;
 

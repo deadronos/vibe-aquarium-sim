@@ -110,6 +110,10 @@ interface AquariumState extends QualityAuto {
   sound: boolean;
   /** Room exterior weather mood: clear sky or cozy rain on the window. */
   weather: Weather;
+  /** Whether the cozy tabby cat occasionally visits the tank glass. */
+  showCat: boolean;
+  /** Whether nerite snails and cherry shrimp clean the glass and sand. */
+  showCleaners: boolean;
   /** Incremented to ask the scene to sprinkle food at a random spot. */
   feedRequest: number;
   /** Incremented to ask the scene to tap the front glass (the fish startle). */
@@ -153,6 +157,8 @@ interface AquariumState extends QualityAuto {
   toggleSound: () => void;
   setWeather: (weather: Weather) => void;
   toggleWeather: () => void;
+  toggleCat: () => void;
+  toggleCleaners: () => void;
   requestFeed: () => void;
   requestTap: () => void;
   requestSnapshot: () => void;
@@ -237,6 +243,8 @@ export const useAquarium = create<AquariumState>((set) => ({
   qualityNotice: false,
   sound: false,
   weather: 'clear',
+  showCat: true,
+  showCleaners: true,
   feedRequest: 0,
   tapRequest: 0,
   snapshotRequest: 0,
@@ -295,6 +303,8 @@ export const useAquarium = create<AquariumState>((set) => ({
   toggleSound: () => set((state) => ({ sound: !state.sound })),
   setWeather: (weather) => set({ weather }),
   toggleWeather: () => set((state) => ({ weather: state.weather === 'clear' ? 'rain' : 'clear' })),
+  toggleCat: () => set((state) => ({ showCat: !state.showCat })),
+  toggleCleaners: () => set((state) => ({ showCleaners: !state.showCleaners })),
   requestFeed: () =>
     set((state) =>
       state.ready && state.loadError === null ? { feedRequest: state.feedRequest + 1 } : {}

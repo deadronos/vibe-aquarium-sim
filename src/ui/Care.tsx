@@ -23,9 +23,13 @@ const describeMood = (index: number): string => {
 export const CareActions = () => {
   const dirty = useAquarium((s) => algaeLevel(s.care, s.careNow) >= ALGAE_VISIBLE);
   const weather = useAquarium((s) => s.weather);
+  const showCat = useAquarium((s) => s.showCat);
+  const showCleaners = useAquarium((s) => s.showCleaners);
   const requestTap = useAquarium((s) => s.requestTap);
   const wipeGlass = useAquarium((s) => s.wipeGlass);
   const toggleWeather = useAquarium((s) => s.toggleWeather);
+  const toggleCat = useAquarium((s) => s.toggleCat);
+  const toggleCleaners = useAquarium((s) => s.toggleCleaners);
   const requestSnapshot = useAquarium((s) => s.requestSnapshot);
   const setEditMode = useAquarium((s) => s.setEditMode);
   const [customOpen, setCustomOpen] = useState(false);
@@ -53,6 +57,22 @@ export const CareActions = () => {
           title="Toggle cozy rain on the window (R)"
         >
           {weather === 'rain' ? 'Rain on' : 'Rain'}
+        </button>
+        <button
+          className={`button hud__chip ${showCat ? 'is-active' : ''}`}
+          onClick={toggleCat}
+          aria-pressed={showCat}
+          title="Show or hide the visiting cat"
+        >
+          {showCat ? 'Cat on' : 'Cat off'}
+        </button>
+        <button
+          className={`button hud__chip ${showCleaners ? 'is-active' : ''}`}
+          onClick={toggleCleaners}
+          aria-pressed={showCleaners}
+          title="Show or hide the snails and shrimp"
+        >
+          {showCleaners ? 'Cleaners on' : 'Cleaners off'}
         </button>
         <button
           className={`button hud__chip ${customOpen ? 'is-active' : ''}`}

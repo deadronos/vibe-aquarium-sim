@@ -571,11 +571,13 @@
     top: 76px;
   }
 
-  /* One row under the title. */
+  /* One row under the title, wrapping cleanly on narrow screens. */
   .hud__care {
     top: 62px;
     left: 12px;
+    right: 12px;
     flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .hud__chip {
