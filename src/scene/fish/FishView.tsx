@@ -6,9 +6,9 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, TANK_ORIGIN } from '../../config/scene';
 import { fishGrowth } from '../../sim/care';
+import { effectiveSpecies } from '../../sim/customization';
 import { FOOD_CAPACITY } from '../../sim/food';
 import { hungerSlump } from '../../sim/school';
-import { SPECIES } from '../../sim/species';
 import { useAquarium } from '../../state/store';
 import { makeUnderwater } from '../tank/underwater';
 import { softShadowTexture } from '../textures';
@@ -99,13 +99,16 @@ interface SpeciesMesh {
 export const FishView = () => {
   const gltfs = useGLTF(FISH_URLS);
   const meshes = useRef<(SpeciesMesh | null)[]>([]);
-  const { school, food } = simulation;
+  const { food } = simulation;
+  const customization = useAquarium((state) => state.customization);
+  const speciesList = useMemo(() => effectiveSpecies(customization), [customization]);
 
   const assets = useMemo(
     () =>
-      SPECIES.map((species) => {
+      speciesList.map((species) => {
         const { geometry, map } = prepareGeometry(gltfs[species.model]!.scene);
-        const swim = new THREE.InstancedBufferAttribute(new Float32Array(species.count * 2), 2);
+        const count = Math.max(1, species.count);
+        const swim = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
         swim.setUsage(THREE.DynamicDrawUsage);
         geometry.setAttribute('aSwim', swim);
         const material = makeUnderwater(
@@ -118,7 +121,7 @@ export const FishView = () => {
         );
         return { geometry, material, swim };
       }),
-    [gltfs]
+    [gltfs, speciesList]
   );
   useDispose(assets);
 
@@ -153,8 +156,16 @@ export const FishView = () => {
   // Fish names show on hover only in Follow mode, so the fish are not raycast the rest of the time.
   const following = useAquarium((state) => state.viewpoint === 'follow');
   const offsets = useMemo(
-    () => SPECIES.map((_, s) => SPECIES.slice(0, s).reduce((n, sp) => n + sp.count, 0)),
-    []
+    () => speciesList.map((_, s) => speciesList.slice(0, s).reduce((n, sp) => n + sp.count, 0)),
+    [speciesList]
+  );
+  const totalFish = useMemo(
+    () =>
+      Math.max(
+        1,
+        speciesList.reduce((n, sp) => n + sp.count, 0)
+      ),
+    [speciesList]
   );
   const hover = (s: number) => (event: ThreeEvent<PointerEvent>) => {
     if (event.instanceId === undefined) return;
@@ -170,14 +181,15 @@ export const FishView = () => {
   };
 
   useFrame(() => {
+    const { school } = simulation;
     const { care, careNow } = useAquarium.getState();
     const growth = fishGrowth(care, careNow);
     // Fish instances: species are contiguous in the school, so a running offset maps them.
     let offset = 0;
-    for (let s = 0; s < SPECIES.length; s++) {
+    for (let s = 0; s < speciesList.length; s++) {
       const entry = meshes.current[s];
-      const count = SPECIES[s]!.count;
-      if (entry) {
+      const count = speciesList[s]!.count;
+      if (entry && count > 0 && offset + count <= school.count) {
         const swim = entry.swim.array as Float32Array;
         for (let k = 0; k < count; k++) {
           const i = offset + k;
@@ -240,25 +252,29 @@ export const FishView = () => {
 
   return (
     <group position={TANK_ORIGIN}>
-      {assets.map((asset, s) => (
-        <instancedMesh
-          key={s}
-          ref={(mesh) => {
-            if (mesh) {
-              mesh.boundingSphere = TANK_SPHERE;
-              // Create the colour buffer up front so the first frame's tint is not a recompile.
-              if (!mesh.instanceColor) mesh.setColorAt(0, FED);
-            }
-            meshes.current[s] = mesh ? { mesh, swim: asset.swim } : null;
-          }}
-          args={[asset.geometry, asset.material, SPECIES[s]!.count]}
-          userData={{ isFish: true }}
-          frustumCulled={false}
-          onClick={pickFish(s)}
-          onPointerMove={following ? hover(s) : undefined}
-          onPointerOut={following ? unhover : undefined}
-        />
-      ))}
+      {assets.map((asset, s) => {
+        const count = speciesList[s]!.count;
+        if (count === 0) return null;
+        return (
+          <instancedMesh
+            key={s}
+            ref={(mesh) => {
+              if (mesh) {
+                mesh.boundingSphere = TANK_SPHERE;
+                // Create the colour buffer up front so the first frame's tint is not a recompile.
+                if (!mesh.instanceColor) mesh.setColorAt(0, FED);
+              }
+              meshes.current[s] = mesh ? { mesh, swim: asset.swim } : null;
+            }}
+            args={[asset.geometry, asset.material, count]}
+            userData={{ isFish: true }}
+            frustumCulled={false}
+            onClick={pickFish(s)}
+            onPointerMove={following ? hover(s) : undefined}
+            onPointerOut={following ? unhover : undefined}
+          />
+        );
+      })}
       <instancedMesh
         ref={foodMesh}
         args={[undefined, foodMaterial, FOOD_CAPACITY]}
@@ -271,7 +287,7 @@ export const FishView = () => {
           shadowMesh.current = mesh;
           if (mesh && !mesh.instanceColor) mesh.setColorAt(0, SHADOW_FAR);
         }}
-        args={[undefined, shadowMaterial, school.count]}
+        args={[undefined, shadowMaterial, totalFish]}
         frustumCulled={false}
         renderOrder={1}
       >

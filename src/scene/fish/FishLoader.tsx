@@ -1,5 +1,6 @@
 import { useGLTF } from '@react-three/drei';
 import { Suspense, useEffect } from 'react';
+import { fishCountKey } from '../../sim/customization';
 import { useAquarium } from '../../state/store';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { FISH_URLS } from './assets';
@@ -32,11 +33,12 @@ const onFishError = () => {
 /** The fish, with their download guarded: a failure or stall reaches the HUD, Retry remounts. */
 export const FishLoader = () => {
   const attempt = useAquarium((state) => state.loadAttempt);
+  const stockKey = useAquarium((state) => fishCountKey(state.customization));
   return (
     <ErrorBoundary key={attempt} onError={onFishError}>
       <Suspense fallback={<LoadTimeout />}>
         <SimulationDriver />
-        <FishView />
+        <FishView key={stockKey} />
       </Suspense>
     </ErrorBoundary>
   );
