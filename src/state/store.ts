@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { loadCare, saveCare, wipeGlass } from '../sim/care';
 import type { CareState, CareStorage } from '../sim/care';
+import {
+  defaultCustomization,
+  loadCustomization,
+  saveCustomization,
+  setPlantOffset,
+  setRockOffset,
+  setSpeciesCount,
+  setWoodOffset,
+} from '../sim/customization';
+import type { SpeciesId, TankCustomization } from '../sim/customization';
 import type { Weather } from '../sim/timeOfDay';
 
 export type ClockMode = 'live' | 'cycle' | 'manual';
@@ -110,6 +120,12 @@ interface AquariumState extends QualityAuto {
   tapRequest: number;
   /** Incremented to capture a clean PNG snapshot of the canvas. */
   snapshotRequest: number;
+  /** Saved tank customisation: fish counts per species and aquascape offsets. */
+  customization: TankCustomization;
+  /** Whether the aquascape drag-to-edit mode is active. */
+  editMode: boolean;
+  /** Currently selected aquascape item in edit mode (`rock:0`, `wood`, `plant:0`, etc.). */
+  selectedItem: string | null;
   /** Saved care state: algae, plant and fish growth, fish names. */
   care: CareState;
   /** Wall-clock time the care state is shown at, refreshed every minute or so. */
@@ -146,6 +162,13 @@ interface AquariumState extends QualityAuto {
   requestFeed: () => void;
   requestTap: () => void;
   requestSnapshot: () => void;
+  setSpeciesCount: (id: SpeciesId, count: number) => void;
+  setRockOffset: (index: number, dx: number, dz: number) => void;
+  setPlantOffset: (index: number, dx: number, dz: number) => void;
+  setWoodOffset: (dx: number, dz: number) => void;
+  setEditMode: (enabled: boolean) => void;
+  setSelectedItem: (item: string | null) => void;
+  resetCustomization: () => void;
   /** Moves the care clock on to `now`. */
   tickCare: (now: number) => void;
   /** Wipes the algae off the glass and saves it. */
@@ -225,6 +248,9 @@ export const useAquarium = create<AquariumState>((set) => ({
   feedRequest: 0,
   tapRequest: 0,
   snapshotRequest: 0,
+  customization: loadCustomization(careStorage()),
+  editMode: false,
+  selectedItem: null,
   care: loadCare(careStorage(), startedAt, Math.floor(Math.random() * 2 ** 32)),
   careNow: startedAt,
   followedFish: null,
@@ -288,6 +314,40 @@ export const useAquarium = create<AquariumState>((set) => ({
     set((state) =>
       state.ready && state.loadError === null ? { snapshotRequest: state.snapshotRequest + 1 } : {}
     ),
+  setSpeciesCount: (id, count) =>
+    set((state) => {
+      const customization = setSpeciesCount(state.customization, id, count);
+      if (customization === state.customization) return {};
+      saveCustomization(careStorage(), customization);
+      return { customization };
+    }),
+  setRockOffset: (index, dx, dz) =>
+    set((state) => {
+      const customization = setRockOffset(state.customization, index, dx, dz);
+      saveCustomization(careStorage(), customization);
+      return { customization };
+    }),
+  setPlantOffset: (index, dx, dz) =>
+    set((state) => {
+      const customization = setPlantOffset(state.customization, index, dx, dz);
+      saveCustomization(careStorage(), customization);
+      return { customization };
+    }),
+  setWoodOffset: (dx, dz) =>
+    set((state) => {
+      const customization = setWoodOffset(state.customization, dx, dz);
+      saveCustomization(careStorage(), customization);
+      return { customization };
+    }),
+  setEditMode: (editMode) =>
+    set((state) => ({ editMode, selectedItem: editMode ? state.selectedItem : null })),
+  setSelectedItem: (selectedItem) => set({ selectedItem }),
+  resetCustomization: () =>
+    set(() => {
+      const customization = defaultCustomization();
+      saveCustomization(careStorage(), customization);
+      return { customization, selectedItem: null };
+    }),
   tickCare: (careNow) => set({ careNow }),
   wipeGlass: () =>
     set((state) => {

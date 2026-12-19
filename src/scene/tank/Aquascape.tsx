@@ -1,18 +1,20 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { TANK, TANK_ORIGIN, substrateHeight } from '../../config/scene';
-import { ANEMONE, PLANTS, ROCKS, scatter } from '../../sim/aquascape';
+import { ANEMONE, scatter } from '../../sim/aquascape';
 import type { PlantClump } from '../../sim/aquascape';
 import { plantGrowth } from '../../sim/care';
+import { resolvedDriftwoodPaths, resolvedPlants, resolvedRocks } from '../../sim/customization';
 import { createRandom } from '../../sim/random';
 import { useAquarium } from '../../state/store';
 import { barkTexture, sandTexture } from '../textures';
 import {
   PLANT_GEOMETRY,
   buildAnemoneTentacle,
-  buildDriftwood,
   buildRock,
   buildSubstrate,
+  taperedTube,
 } from './aquascapeGeometry';
 import { makeUnderwater } from './underwater';
 import { useDispose } from '../dispose';
@@ -259,7 +261,7 @@ const PEBBLE_COUNT = 72;
 const PEBBLE_COLORS = ['#8f8778', '#6f6b62', '#a89a82', '#5b5d58', '#9c8b73'] as const;
 
 /** Scattered river pebbles nestled around the rocks and sand slope. */
-const RiverPebbles = () => {
+const RiverPebbles = ({ rocks }: { rocks: ReturnType<typeof resolvedRocks> }) => {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const assets = useMemo(() => {
     const geometry = new THREE.IcosahedronGeometry(0.01, 1);
@@ -285,7 +287,7 @@ const RiverPebbles = () => {
       let x: number;
       let z: number;
       if (i < PEBBLE_COUNT * 0.68) {
-        const rock = ROCKS[i % ROCKS.length]!;
+        const rock = rocks[i % rocks.length]!;
         const angle = random.range(0, Math.PI * 2);
         const dist = rock.radius * random.range(0.9, 2.2);
         x = Math.max(-halfW, Math.min(halfW, rock.x + Math.cos(angle) * dist));
@@ -312,7 +314,7 @@ const RiverPebbles = () => {
     }
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  }, []);
+  }, [rocks]);
 
   return (
     <instancedMesh
@@ -323,7 +325,34 @@ const RiverPebbles = () => {
   );
 };
 
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TANK_ORIGIN[1] + 0.06));
+const dragHit = new THREE.Vector3();
+
 export const Aquascape = () => {
+  const customization = useAquarium((state) => state.customization);
+  const editMode = useAquarium((state) => state.editMode);
+  const selectedItem = useAquarium((state) => state.selectedItem);
+  const setSelectedItem = useAquarium((state) => state.setSelectedItem);
+  const [dragging, setDragging] = useState(false);
+
+  const rocks = useMemo(() => resolvedRocks(customization), [customization]);
+  const plants = useMemo(() => resolvedPlants(customization), [customization]);
+  const woodPaths = useMemo(() => resolvedDriftwoodPaths(customization), [customization]);
+
+  const woodGeometries = useMemo(() => {
+    const v = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
+    return woodPaths.map((path) =>
+      taperedTube(
+        new THREE.CatmullRomCurve3(path.points.map(v)),
+        path.segments,
+        path.radial,
+        path.radiusStart,
+        path.radiusEnd
+      )
+    );
+  }, [woodPaths]);
+  useDispose(woodGeometries);
+
   const assets = useMemo(() => {
     const sand = makeUnderwater(
       new THREE.MeshStandardMaterial({ map: sandTexture(), roughness: 1, color: '#e6d6bc' }),
@@ -349,19 +378,74 @@ export const Aquascape = () => {
     );
     return {
       substrate: buildSubstrate(),
-      rocks: ROCKS.map((r) => buildRock(r.seed)),
-      wood: buildDriftwood(),
+      rocks: rocks.map((r) => buildRock(r.seed)),
       sand,
       stone,
       woodMaterial: wood,
     };
+    // Build rock geometries once using default seeds.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useDispose(assets);
+
+  const dragOrigin = useRef<{
+    item: string;
+    startX: number;
+    startZ: number;
+    ox: number;
+    oz: number;
+  } | null>(null);
+
+  const startDrag = (item: string, event: ThreeEvent<PointerEvent>) => {
+    if (!editMode) return;
+    event.stopPropagation();
+    setSelectedItem(item);
+    if (!event.ray.intersectPlane(dragPlane, dragHit)) return;
+    const store = useAquarium.getState().customization;
+    let ox = 0;
+    let oz = 0;
+    if (item === 'wood') [ox, oz] = store.woodOffset;
+    else if (item.startsWith('rock:')) {
+      const idx = Number(item.slice(5));
+      [ox, oz] = store.rockOffsets[idx] ?? [0, 0];
+    } else if (item.startsWith('plant:')) {
+      const idx = Number(item.slice(6));
+      [ox, oz] = store.plantOffsets[idx] ?? [0, 0];
+    }
+    dragOrigin.current = {
+      item,
+      startX: dragHit.x - TANK_ORIGIN[0],
+      startZ: dragHit.z - TANK_ORIGIN[2],
+      ox,
+      oz,
+    };
+    setDragging(true);
+  };
+
+  const moveDrag = (event: ThreeEvent<PointerEvent>) => {
+    const origin = dragOrigin.current;
+    if (!editMode || !origin) return;
+    event.stopPropagation();
+    if (!event.ray.intersectPlane(dragPlane, dragHit)) return;
+    const dx = origin.ox + (dragHit.x - TANK_ORIGIN[0] - origin.startX);
+    const dz = origin.oz + (dragHit.z - TANK_ORIGIN[2] - origin.startZ);
+    const store = useAquarium.getState();
+    if (origin.item === 'wood') store.setWoodOffset(dx, dz);
+    else if (origin.item.startsWith('rock:'))
+      store.setRockOffset(Number(origin.item.slice(5)), dx, dz);
+    else if (origin.item.startsWith('plant:'))
+      store.setPlantOffset(Number(origin.item.slice(6)), dx, dz);
+  };
+
+  const endDrag = () => {
+    dragOrigin.current = null;
+    setDragging(false);
+  };
 
   return (
     <group position={TANK_ORIGIN}>
       <mesh geometry={assets.substrate} material={assets.sand} />
-      {ROCKS.map((r, i) => (
+      {rocks.map((r, i) => (
         <mesh
           key={i}
           geometry={assets.rocks[i]}
@@ -369,16 +453,52 @@ export const Aquascape = () => {
           position={[r.x, r.y, r.z]}
           rotation-y={r.yaw}
           scale={[r.radius * 1.2, r.radius * r.squash, r.radius]}
+          onPointerDown={(e) => startDrag(`rock:${i}`, e)}
         />
       ))}
-      {assets.wood.map((geo, i) => (
-        <mesh key={i} geometry={geo} material={assets.woodMaterial} />
+      {woodGeometries.map((geo, i) => (
+        <mesh
+          key={i}
+          geometry={geo}
+          material={assets.woodMaterial}
+          onPointerDown={(e) => startDrag('wood', e)}
+        />
       ))}
-      {PLANTS.map((clump, i) => (
+      {plants.map((clump, i) => (
         <PlantClumpView key={i} clump={clump} index={i} />
       ))}
-      <RiverPebbles />
+      <RiverPebbles rocks={rocks} />
       <Anemone />
+      {editMode && (
+        <>
+          {plants.slice(0, -1).map((clump, i) => (
+            <mesh
+              key={`handle-plant-${i}`}
+              position={[clump.x, substrateHeight(clump.x, clump.z) + 0.04, clump.z]}
+              onPointerDown={(e) => startDrag(`plant:${i}`, e)}
+            >
+              <sphereGeometry args={[0.024, 12, 10]} />
+              <meshBasicMaterial
+                color={selectedItem === `plant:${i}` ? '#e3a35c' : '#7fae4f'}
+                transparent
+                opacity={0.75}
+              />
+            </mesh>
+          ))}
+          {dragging && (
+            <mesh
+              rotation-x={-Math.PI / 2}
+              position={[0, 0.06, 0]}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerLeave={endDrag}
+            >
+              <planeGeometry args={[TANK.width, TANK.depth]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          )}
+        </>
+      )}
     </group>
   );
 };
