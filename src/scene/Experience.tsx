@@ -18,6 +18,7 @@ import { Lights } from './Lights';
 import { Furniture } from './room/Furniture';
 import { Room } from './room/Room';
 import { RoomAtmosphere } from './room/RoomAtmosphere';
+import { RoomCat } from './room/RoomCat';
 import { RoomContactShadows } from './room/RoomContactShadows';
 import { RenderProfiler } from './RenderProfiler';
 import { SnapshotHandler } from './SnapshotHandler';
@@ -26,6 +27,7 @@ import {
   RoomReflectionEnvironment,
 } from './RoomReflectionEnvironment';
 import { Aquascape } from './tank/Aquascape';
+import { Cleaners } from './tank/Cleaners';
 import { Tank } from './tank/Tank';
 import { WaterFx } from './tank/WaterFx';
 
@@ -116,10 +118,12 @@ export const Experience = () => {
       <Room />
       <RoomAtmosphere />
       <Furniture />
+      <RoomCat />
       <SnapshotHandler />
       {quality !== 'low' && <RoomContactShadows />}
       <group name={AQUARIUM_REFLECTION_EXCLUSION}>
         <Aquascape />
+        <Cleaners />
         <FishLoader />
         <WaterFx />
         <Tank />
