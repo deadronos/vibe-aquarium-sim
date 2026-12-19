@@ -190,6 +190,7 @@ export const buildBlade = (
 ) => {
   const positions: number[] = [];
   const colors: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
   const cBase = new THREE.Color(base);
   const cTip = new THREE.Color(tip);
@@ -200,6 +201,7 @@ export const buildBlade = (
     const z = arch * t * t;
     const y = arch > 0 ? t * (1 - arch * 0.4 * t) : t;
     positions.push(-w / 2, y, z, w / 2, y, z);
+    uvs.push(0, t, 1, t);
     c.copy(cBase).lerp(cTip, t);
     colors.push(c.r, c.g, c.b, c.r * 0.9, c.g * 0.9, c.b * 0.9);
     if (i < segments) {
@@ -210,6 +212,7 @@ export const buildBlade = (
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
