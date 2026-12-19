@@ -1,5 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
+import { ambience } from '../audio/ambience';
 import { useAquarium } from '../state/store';
 import { hourFromDate, lightingAt, wrapHour } from '../sim/timeOfDay';
 import type { Lighting } from '../sim/timeOfDay';
@@ -47,6 +48,8 @@ export const DaylightDriver = () => {
       daylight.hour = hour;
       const first = sample.current === null;
       sample.current = lightingAt(hour, weather);
+      ambience.setNightFactor(sample.current.moonLight);
+      ambience.setLampOn(sample.current.lamp >= 0.35);
       if (first) approachLighting(sample.current, 1);
       const minute = Math.floor(hour * 60);
       if (minute !== published.current) {

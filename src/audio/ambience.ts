@@ -1,12 +1,21 @@
 /**
- * Procedural room-and-tank soundscape: the low hum of a filter, a soft water trickle and the odd
- * bubble. Generated with WebAudio, so nothing is downloaded.
+ * Procedural room-and-tank soundscape: the low hum of a filter, a soft water trickle, gentle rain,
+ * a subtle lamp switch click, a quieter night mix, and the odd bubble. Generated with WebAudio,
+ * so nothing is downloaded.
  */
+const DAY_MASTER_GAIN = 0.5;
+const DAY_TRICKLE_GAIN = 0.12;
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
 export class Ambience {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private trickleGain: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private rainEnabled = false;
+  private nightFactor = 0;
+  private lampOn: boolean | null = null;
+  private playing = false;
   private bubbleTimer: number | null = null;
   private suspendTimer: number | null = null;
 
@@ -17,9 +26,11 @@ export class Ambience {
       window.clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
     }
+    this.playing = true;
     void context!.resume();
     master!.gain.cancelScheduledValues(context!.currentTime);
-    master!.gain.setTargetAtTime(0.5, context!.currentTime, 0.8);
+    master!.gain.setTargetAtTime(this.targetMasterGain(), context!.currentTime, 0.8);
+    this.applyNightMix(0.8);
     if (this.rainEnabled) this.applyRain(true);
     this.scheduleBubble();
   }
@@ -29,8 +40,29 @@ export class Ambience {
     if (this.context && this.master) this.applyRain(enabled);
   }
 
+  /** Adjusts the mix smoothly for night quietness (0 = daytime, 1 = deep night). */
+  setNightFactor(factor: number) {
+    const next = clamp01(factor);
+    if (Math.abs(next - this.nightFactor) < 0.005) return;
+    this.nightFactor = next;
+    if (this.playing && this.context && this.master) {
+      this.applyNightMix(1.2);
+    }
+  }
+
+  /** Plays a soft mechanical switch click when the floor lamp flips on or off. */
+  setLampOn(on: boolean) {
+    const previous = this.lampOn;
+    this.lampOn = on;
+    if (previous === null || previous === on) return;
+    if (this.playing && this.context && this.master) {
+      this.playLampClick(on);
+    }
+  }
+
   stop() {
     if (!this.context || !this.master) return;
+    this.playing = false;
     this.master.gain.setTargetAtTime(0, this.context.currentTime, 0.4);
     if (this.bubbleTimer !== null) window.clearTimeout(this.bubbleTimer);
     this.bubbleTimer = null;
@@ -39,6 +71,23 @@ export class Ambience {
       this.suspendTimer = null;
       void this.context?.suspend();
     }, 400);
+  }
+
+  private targetMasterGain() {
+    return DAY_MASTER_GAIN * (1 - this.nightFactor * 0.44);
+  }
+
+  private targetTrickleGain() {
+    return DAY_TRICKLE_GAIN * (1 - this.nightFactor * 0.52);
+  }
+
+  private applyNightMix(timeConstant: number) {
+    const { context, master, trickleGain } = this;
+    if (!context || !master) return;
+    master.gain.setTargetAtTime(this.targetMasterGain(), context.currentTime, timeConstant);
+    if (trickleGain) {
+      trickleGain.gain.setTargetAtTime(this.targetTrickleGain(), context.currentTime, timeConstant);
+    }
   }
 
   private build() {
@@ -77,7 +126,7 @@ export class Ambience {
     trickleFilter.frequency.value = 1400;
     trickleFilter.Q.value = 0.8;
     const trickleGain = context.createGain();
-    trickleGain.gain.value = 0.12;
+    trickleGain.gain.value = DAY_TRICKLE_GAIN;
     const wobble = context.createOscillator();
     wobble.frequency.value = 0.21;
     const wobbleDepth = context.createGain();
@@ -89,6 +138,7 @@ export class Ambience {
 
     this.context = context;
     this.master = master;
+    this.trickleGain = trickleGain;
   }
 
   private applyRain(enabled: boolean) {
@@ -131,9 +181,48 @@ export class Ambience {
     if (this.bubbleTimer !== null) return;
     const tick = () => {
       this.bubble();
-      this.bubbleTimer = window.setTimeout(tick, 250 + Math.random() * 1600);
+      const nightScale = 1 + this.nightFactor * 0.85;
+      this.bubbleTimer = window.setTimeout(tick, (250 + Math.random() * 1600) * nightScale);
     };
     this.bubbleTimer = window.setTimeout(tick, 400);
+  }
+
+  private playLampClick(on: boolean) {
+    const { context, master } = this;
+    if (!context || !master) return;
+    const now = context.currentTime;
+    // Short filtered tick for the tactile switch click.
+    const length = Math.max(1, Math.floor(context.sampleRate * 0.018));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const env = Math.pow(1 - i / length, 2.4);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const tick = context.createBufferSource();
+    tick.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = on ? 2400 : 1700;
+    filter.Q.value = 1.8;
+    const tickGain = context.createGain();
+    tickGain.gain.setValueAtTime(0.14, now);
+    tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
+    tick.connect(filter).connect(tickGain).connect(master);
+    tick.start(now);
+    tick.stop(now + 0.022);
+
+    // Subtle warm body knock.
+    const knock = context.createOscillator();
+    const knockGain = context.createGain();
+    knock.type = 'triangle';
+    knock.frequency.setValueAtTime(on ? 520 : 380, now);
+    knock.frequency.exponentialRampToValueAtTime(on ? 210 : 150, now + 0.028);
+    knockGain.gain.setValueAtTime(0.06, now);
+    knockGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    knock.connect(knockGain).connect(master);
+    knock.start(now);
+    knock.stop(now + 0.035);
   }
 
   private bubble() {
@@ -143,14 +232,18 @@ export class Ambience {
     const osc = context.createOscillator();
     const gain = context.createGain();
     const base = 500 + Math.random() * 700;
+    const nightScale = 1 - this.nightFactor * 0.45;
     osc.type = 'sine';
     osc.frequency.setValueAtTime(base, now);
     osc.frequency.exponentialRampToValueAtTime(base * 2.2, now + 0.06);
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.025 + Math.random() * 0.02, now + 0.008);
+    gain.gain.linearRampToValueAtTime((0.025 + Math.random() * 0.02) * nightScale, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.connect(gain).connect(master);
     osc.start(now);
     osc.stop(now + 0.1);
   }
 }
+
+/** Shared procedural ambience instance controlled by the HUD and daylight driver. */
+export const ambience = new Ambience();
