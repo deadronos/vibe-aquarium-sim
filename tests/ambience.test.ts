@@ -41,6 +41,7 @@ class FakeAudioContext {
       kind,
       connections: [],
       connect: (target: unknown) => (node.connections.push(target), target),
+      disconnect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
       ...extra,
@@ -164,6 +165,9 @@ describe('ambience', () => {
     expect(bubble.connections[0]).toBe(context!.nodes[before + 1]);
     expect(context!.nodes[before + 1]!.connections[0]).toBe(master(context!));
     expect(bubble.stop).toHaveBeenCalledWith(1.1);
+    (bubble.onended as () => void)();
+    expect(bubble.disconnect).toHaveBeenCalledOnce();
+    expect(context!.nodes[before + 1]!.disconnect).toHaveBeenCalledOnce();
 
     vi.advanceTimersByTime(2000);
     const playing = context!.nodes.length;
@@ -235,6 +239,14 @@ describe('ambience', () => {
     expect(context!.nodes.length).toBe(initialNodes + 5);
     const onKnock = context!.nodes.at(-2)! as FakeNode & { frequency: ReturnType<typeof param> };
     expect(onKnock.frequency.calls[0]).toEqual(['set', 520, 1]);
+    const onTick = context!.nodes.at(-5)! as FakeNode;
+    (onTick.onended as () => void)();
+    expect(onTick.disconnect).toHaveBeenCalledOnce();
+    expect(context!.nodes.at(-4)!.disconnect).toHaveBeenCalledOnce();
+    expect(context!.nodes.at(-3)!.disconnect).toHaveBeenCalledOnce();
+    (onKnock.onended as () => void)();
+    expect(onKnock.disconnect).toHaveBeenCalledOnce();
+    expect(context!.nodes.at(-1)!.disconnect).toHaveBeenCalledOnce();
 
     // Transition off triggers a lower-pitched click.
     ambience.setLampOn(false);

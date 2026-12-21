@@ -209,6 +209,11 @@ export class Ambience {
     tickGain.gain.setValueAtTime(0.14, now);
     tickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.02);
     tick.connect(filter).connect(tickGain).connect(master);
+    tick.onended = () => {
+      tick.disconnect();
+      filter.disconnect();
+      tickGain.disconnect();
+    };
     tick.start(now);
     tick.stop(now + 0.022);
 
@@ -221,6 +226,10 @@ export class Ambience {
     knockGain.gain.setValueAtTime(0.06, now);
     knockGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
     knock.connect(knockGain).connect(master);
+    knock.onended = () => {
+      knock.disconnect();
+      knockGain.disconnect();
+    };
     knock.start(now);
     knock.stop(now + 0.035);
   }
@@ -240,6 +249,10 @@ export class Ambience {
     gain.gain.linearRampToValueAtTime((0.025 + Math.random() * 0.02) * nightScale, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.connect(gain).connect(master);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.1);
   }

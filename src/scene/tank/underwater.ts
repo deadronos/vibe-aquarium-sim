@@ -56,7 +56,9 @@ float uwCaustic(vec2 p, float t) {
   float a = sin(q.x + t) * sin(q.y - t * 0.8);
   vec2 r = p * 1.6 + vec2(cos(q.y + t * 0.5), sin(q.x - t * 0.6));
   float b = sin(r.x - t * 0.6) * sin(r.y + t * 0.4);
-  return pow(1.0 - clamp(abs(a + b * 0.7), 0.0, 1.0), 7.0);
+  float base = max(1.0 - clamp(abs(a + b * 0.7), 0.0, 1.0), 0.0);
+  float b2 = base * base;
+  return b2 * b2 * b2 * base;
 }
 
 vec3 uwAbsorb(vec3 color, vec3 p) {
@@ -64,7 +66,8 @@ vec3 uwAbsorb(vec3 color, vec3 p) {
   vec3 delta = p - ro;
   float len = length(delta);
   vec3 rd = delta / max(len, 1e-4);
-  vec3 inv = 1.0 / rd;
+  vec3 safeRd = mix(rd, sign(rd + vec3(1e-20)) * 1e-5, step(abs(rd), vec3(1e-5)));
+  vec3 inv = 1.0 / safeRd;
   vec3 t0 = (uTankMin - ro) * inv;
   vec3 t1 = (uTankMax - ro) * inv;
   vec3 tmin = min(t0, t1);
@@ -80,7 +83,9 @@ const FRAGMENT_APPLY = (caustics: boolean) => /* glsl */ `
 ${
   caustics
     ? `{
-  vec3 uwNormal = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  vec3 uwN = (vec4(normal, 0.0) * viewMatrix).xyz;
+  float uwNLen = length(uwN);
+  vec3 uwNormal = uwNLen > 1e-5 ? uwN / uwNLen : vec3(0.0, 1.0, 0.0);
   float uwDepth = clamp((uTankMax.y - vUwWorld.y) / ${TANK.waterLevel.toFixed(3)}, 0.0, 1.0);
   float uwLight = uwCaustic(vUwWorld.xz, uTime * 0.8) * (1.0 - uwDepth * 0.55);
   outgoingLight += diffuseColor.rgb * uwLight * max(uwNormal.y, 0.0) * uTankLight * vec3(0.9, 1.0, 0.95) * 1.6;

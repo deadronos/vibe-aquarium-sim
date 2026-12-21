@@ -62,8 +62,10 @@ void main() {
     color = mix(uWaterColor * 1.4, vec3(0.75, 0.92, 0.95), 0.35) * (0.15 + 0.85 * uTankLight) + lit * glint * 0.9;
     alpha = 0.72 + glint * 0.2;
   }
-  vec3 room = textureCube(uRoomReflection, reflected).rgb;
-  color = mix(color, room, uRoomReflectionStrength * (gl_FrontFacing ? 0.22 : 0.08));
+  if (uRoomReflectionStrength > 0.001) {
+    vec3 room = textureCube(uRoomReflection, reflected).rgb;
+    color = mix(color, room, uRoomReflectionStrength * (gl_FrontFacing ? 0.22 : 0.08));
+  }
   gl_FragColor = vec4(color, alpha);
   #include <colorspace_fragment>
 }

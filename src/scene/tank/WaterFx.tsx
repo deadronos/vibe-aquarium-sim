@@ -159,7 +159,8 @@ const LightShafts = () => {
           varying vec2 vUv;
           varying float vSeed;
           void main() {
-            float across = exp(-pow((vUv.x - 0.5) * 3.2, 2.0));
+            float dx = (vUv.x - 0.5) * 3.2;
+            float across = exp(-(dx * dx));
             float down = smoothstep(0.0, 0.6, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
             float flicker = 0.6 + 0.4 * sin(uTime * 0.7 + vSeed + vUv.y * 3.0);
             float a = across * down * flicker * uTankLight * 0.07;

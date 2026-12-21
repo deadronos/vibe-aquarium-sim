@@ -77,6 +77,7 @@ export const buildRock = (seed: number) => {
   ico.deleteAttribute('normal');
   ico.deleteAttribute('uv');
   const geo = mergeVertices(ico);
+  ico.dispose();
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const waves = Array.from({ length: 14 }, (_, k) => ({
     dir: new THREE.Vector3(
