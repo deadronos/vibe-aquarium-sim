@@ -38,4 +38,4 @@ fast.
 - **Simulation is plain TypeScript.** `src/sim/` has no Three.js or React imports and is unit-tested; the scene only reads it.
 - **Zero allocation in loops.** Never call `new Vector3()` (or build objects/arrays) inside `useFrame` or a sim `step`. Reuse module-level scratch objects.
 - **Everything under water goes through `makeUnderwater`** so it gets depth absorption (and caustics where lit from above).
-- **No new image assets.** Textures are procedural (`src/scene/textures.ts`); only the fish GLBs ship in `public/`.
+- **No new image assets.** Textures are procedural (`src/scene/textures.ts`); only the fish GLBs and the CC0 visiting cat GLB (`public/cat.glb`) ship in `public/`.

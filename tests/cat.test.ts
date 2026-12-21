@@ -1,34 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { ROOM } from '../src/config/scene';
-import { createCat, seasonalWeatherFor, stepCat } from '../src/sim/cat';
+import { CAT_SPOTS, createCat, seasonalWeatherFor, stepCat } from '../src/sim/cat';
 import { createRandom } from '../src/sim/random';
 
 describe('cat state machine', () => {
-  it('wanders to the glass, sits watching, triggers one startle pulse, then leaves', () => {
+  it('stays visible in the room, alternates between tank watching and cozy nap spots, and triggers startle', () => {
     const rng = createRandom(42);
     const cat = createCat(rng);
-    expect(cat.mode).toBe('away');
+    expect(cat.mode).toBe('resting');
+    expect(cat.restBlend).toBe(1);
 
-    const seen = new Set([cat.mode]);
+    const modes = new Set([cat.mode]);
+    const spots = new Set([cat.spot]);
+    const fishSlots = new Set<number>();
     let startles = 0;
-    let returnedAway = false;
-    for (let i = 0; i < 60 * 120; i++) {
+
+    for (let i = 0; i < 60 * 160; i++) {
       stepCat(cat, 1 / 60, rng);
-      seen.add(cat.mode);
+      modes.add(cat.mode);
+      spots.add(cat.spot);
+      if (cat.mode === 'watching') fishSlots.add(cat.targetFishSlot);
       if (cat.startleEvent) startles++;
       expect(Number.isFinite(cat.x)).toBe(true);
       expect(Number.isFinite(cat.z)).toBe(true);
       expect(Math.abs(cat.x)).toBeLessThan(ROOM.width / 2);
       expect(Math.abs(cat.z)).toBeLessThan(ROOM.depth / 2);
-      if (seen.has('leaving') && cat.mode === 'away') {
-        returnedAway = true;
-        break;
-      }
     }
 
-    expect(seen).toEqual(new Set(['away', 'approaching', 'watching', 'leaving']));
-    expect(startles).toBe(1);
-    expect(returnedAway).toBe(true);
+    expect(modes).toEqual(new Set(['resting', 'walking', 'watching']));
+    expect(spots.has('tank')).toBe(true);
+    expect(spots.size).toBeGreaterThanOrEqual(3);
+    expect(startles).toBeGreaterThanOrEqual(1);
+    expect(fishSlots.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('positions the tank-watching spot far enough back to see into the glass above the cabinet', () => {
+    // Cabinet front is around z = -2.02; keeping >= 0.7 m back gives a clear ~33-38 deg sightline.
+    expect(CAT_SPOTS.tank.z).toBeGreaterThan(-1.35);
+    expect(CAT_SPOTS.tank.z).toBeLessThan(-0.9);
   });
 });
 
