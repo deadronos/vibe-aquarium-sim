@@ -6,8 +6,11 @@ lamp comes on in the evening, and the tank light dims to moonlight at night. A s
 clownfish, blue tangs and angelfish swims inside.
 
 Fish models were generated with experimental Copilot 3D
-(https://copilot.microsoft.com/labs/experiments/3d-generations). Everything else is procedural:
-no textures or room models are downloaded.
+(https://copilot.microsoft.com/labs/experiments/3d-generations). The visiting Bengal cat model
+is CC0 1.0 from [mint.gg / free-3d-models](https://mint.gg/free-3d-models/bengal-cat)
+([GitHub](https://github.com/mintdotgg/free-3d-models)), rigged with a 21-bone quadruped
+armature in Blender and optimized with glTF Transform, meshoptimizer, and WebP. Everything else
+is procedural: no textures or room models are downloaded.
 
 Live demo: [deadronos.github.io/vibe-aquarium-sim](https://deadronos.github.io/vibe-aquarium-sim/)
 
