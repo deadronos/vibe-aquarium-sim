@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { TANK, TANK_ORIGIN } from '../config/scene';
 import { useAquarium } from '../state/store';
@@ -34,6 +34,7 @@ export const RoomReflectionEnvironment = () => {
   }, [target]);
   const pmremGenerator = useMemo(() => new THREE.PMREMGenerator(gl), [gl]);
   const pmremTarget = useRef<THREE.WebGLRenderTarget | null>(null);
+  const needsRecapture = useRef(false);
   const schedule = useMemo(() => new RoomReflectionSchedule(), []);
   const ready = useAquarium((state) => state.ready);
   useDispose(target);
@@ -95,11 +96,28 @@ export const RoomReflectionEnvironment = () => {
         waterUniforms.uRoomReflection.value = null;
         waterUniforms.uRoomReflectionStrength.value = 0;
       }
-      release(output, () => output.dispose());
+      release(output, () => {
+        output.dispose();
+        if (pmremTarget.current === output) pmremTarget.current = null;
+      });
     };
   }, [scene, target.texture]);
 
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const onRestored = () => {
+      needsRecapture.current = true;
+    };
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    return () => canvas.removeEventListener('webglcontextrestored', onRestored);
+  }, [gl]);
+
   useFrame(({ clock }) => {
+    if (needsRecapture.current && ready) {
+      needsRecapture.current = false;
+      capture(clock.elapsedTime);
+      return;
+    }
     if (!schedule.needsCapture(clock.elapsedTime, daylight, ready)) return;
     capture(clock.elapsedTime);
   });

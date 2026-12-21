@@ -2,10 +2,10 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { TANK, TANK_ORIGIN, substrateHeight } from '../../config/scene';
-import { ANEMONE, scatter } from '../../sim/aquascape';
+import { ANEMONE, DRIFTWOOD_PATHS, PLANTS, ROCKS, scatter } from '../../sim/aquascape';
 import type { PlantClump } from '../../sim/aquascape';
 import { plantGrowth } from '../../sim/care';
-import { resolvedDriftwoodPaths, resolvedPlants, resolvedRocks } from '../../sim/customization';
+import { resolvedRocks } from '../../sim/customization';
 import { createRandom } from '../../sim/random';
 import { useAquarium } from '../../state/store';
 import { barkTexture, sandTexture } from '../textures';
@@ -150,7 +150,9 @@ const ROCK_FRAG_NORMAL = /* glsl */ `
   float hz = rockTriplanar(p + vec3(0.0, 0.0, eps), rn) - h0;
   vec3 gradWorld = vec3(hx, hy, hz) * 1.4;
   vec3 gradView = (viewMatrix * vec4(gradWorld, 0.0)).xyz;
-  normal = normalize(normal - gradView);
+  vec3 perturbed = normal - gradView;
+  float perturbedLen = length(perturbed);
+  normal = perturbedLen > 1e-5 ? perturbed / perturbedLen : normal;
 }
 `;
 
@@ -168,14 +170,27 @@ const plantMaterial = (sway: number, leafDetail = true) =>
     }
   );
 
-const PlantClumpView = ({ clump, index }: { clump: PlantClump; index: number }) => {
+const PlantClumpView = ({
+  base,
+  offsetX,
+  offsetZ,
+  index,
+}: {
+  base: PlantClump;
+  offsetX: number;
+  offsetZ: number;
+  index: number;
+}) => {
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const points = useMemo(() => scatter(clump, 500 + index), [clump, index]);
-  const geometry = useMemo(() => PLANT_GEOMETRY[clump.kind](), [clump.kind]);
+  const points = useMemo(
+    () => scatter({ ...base, x: base.x + offsetX, z: base.z + offsetZ }, 500 + index),
+    [base, offsetX, offsetZ, index]
+  );
+  const geometry = useMemo(() => PLANT_GEOMETRY[base.kind](), [base.kind]);
   useDispose(geometry);
   const material = useMemo(
-    () => plantMaterial(clump.kind === 'ribbon' ? 0.09 : clump.kind === 'sword' ? 0.03 : 0.12),
-    [clump.kind]
+    () => plantMaterial(base.kind === 'ribbon' ? 0.09 : base.kind === 'sword' ? 0.03 : 0.12),
+    [base.kind]
   );
   useDispose(material);
   // Plants fill out over real days; rounded so the minute-by-minute care clock rarely re-lays them.
@@ -188,18 +203,18 @@ const PlantClumpView = ({ clump, index }: { clump: PlantClump; index: number }) 
       dummy.position.set(p.x, substrateHeight(p.x, p.z) - 0.004, p.z);
       dummy.rotation.set(
         0,
-        clump.kind === 'sword' ? (i / points.length) * Math.PI * 2 + p.r * 0.2 : p.r,
+        base.kind === 'sword' ? (i / points.length) * Math.PI * 2 + p.r * 0.2 : p.r,
         0
       );
-      if (clump.kind === 'ribbon') dummy.rotateX((p.r - Math.PI) * 0.04);
-      const h = clump.height * p.s * growth;
-      const widthScale = clump.kind === 'carpet' ? clump.height : 1;
-      dummy.scale.set(widthScale, h, clump.kind === 'carpet' ? clump.height : h);
+      if (base.kind === 'ribbon') dummy.rotateX((p.r - Math.PI) * 0.04);
+      const h = base.height * p.s * growth;
+      const widthScale = base.kind === 'carpet' ? base.height : 1;
+      dummy.scale.set(widthScale, h, base.kind === 'carpet' ? base.height : h);
       dummy.updateMatrix();
       mesh.current!.setMatrixAt(i, dummy.matrix);
     });
     mesh.current!.instanceMatrix.needsUpdate = true;
-  }, [points, clump, growth]);
+  }, [points, base, growth]);
   return (
     <instancedMesh ref={mesh} args={[geometry, material, points.length]} frustumCulled={false} />
   );
@@ -329,19 +344,31 @@ const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TANK_ORIGIN[1] +
 const dragHit = new THREE.Vector3();
 
 export const Aquascape = () => {
-  const customization = useAquarium((state) => state.customization);
+  // Select only the offset slices so unrelated customization updates never rebuild geometries.
+  const rockOffsets = useAquarium((state) => state.customization.rockOffsets);
+  const plantOffsets = useAquarium((state) => state.customization.plantOffsets);
+  const woodOffset = useAquarium((state) => state.customization.woodOffset);
   const editMode = useAquarium((state) => state.editMode);
   const selectedItem = useAquarium((state) => state.selectedItem);
   const setSelectedItem = useAquarium((state) => state.setSelectedItem);
   const [dragging, setDragging] = useState(false);
 
-  const rocks = useMemo(() => resolvedRocks(customization), [customization]);
-  const plants = useMemo(() => resolvedPlants(customization), [customization]);
-  const woodPaths = useMemo(() => resolvedDriftwoodPaths(customization), [customization]);
+  const rocks = useMemo(
+    () =>
+      resolvedRocks({
+        version: 1,
+        fishCounts: { clownfish: 0, tang: 0, angelfish: 0 },
+        rockOffsets,
+        plantOffsets: [],
+        woodOffset: [0, 0],
+      }),
+    [rockOffsets]
+  );
 
+  // Build driftwood tube geometries once and translate them via the group offset.
   const woodGeometries = useMemo(() => {
     const v = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
-    return woodPaths.map((path) =>
+    return DRIFTWOOD_PATHS.map((path) =>
       taperedTube(
         new THREE.CatmullRomCurve3(path.points.map(v)),
         path.segments,
@@ -350,8 +377,16 @@ export const Aquascape = () => {
         path.radiusEnd
       )
     );
-  }, [woodPaths]);
+  }, []);
   useDispose(woodGeometries);
+
+  const [woodDx, woodDz] = woodOffset;
+  const woodAnchor = DRIFTWOOD_PATHS[0]!.points[0]!;
+  const woodDy =
+    woodDx === 0 && woodDz === 0
+      ? 0
+      : substrateHeight(woodAnchor[0] + woodDx, woodAnchor[2] + woodDz) -
+        substrateHeight(woodAnchor[0], woodAnchor[2]);
 
   const assets = useMemo(() => {
     const sand = makeUnderwater(
@@ -378,13 +413,11 @@ export const Aquascape = () => {
     );
     return {
       substrate: buildSubstrate(),
-      rocks: rocks.map((r) => buildRock(r.seed)),
+      rocks: ROCKS.map((r) => buildRock(r.seed)),
       sand,
       stone,
       woodMaterial: wood,
     };
-    // Build rock geometries once using default seeds.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useDispose(assets);
 
@@ -456,35 +489,43 @@ export const Aquascape = () => {
           onPointerDown={(e) => startDrag(`rock:${i}`, e)}
         />
       ))}
-      {woodGeometries.map((geo, i) => (
-        <mesh
-          key={i}
-          geometry={geo}
-          material={assets.woodMaterial}
-          onPointerDown={(e) => startDrag('wood', e)}
-        />
-      ))}
-      {plants.map((clump, i) => (
-        <PlantClumpView key={i} clump={clump} index={i} />
-      ))}
+      <group position={[woodDx, woodDy, woodDz]}>
+        {woodGeometries.map((geo, i) => (
+          <mesh
+            key={i}
+            geometry={geo}
+            material={assets.woodMaterial}
+            onPointerDown={(e) => startDrag('wood', e)}
+          />
+        ))}
+      </group>
+      {PLANTS.map((clump, i) => {
+        const [ox, oz] = plantOffsets[i] ?? [0, 0];
+        return <PlantClumpView key={i} base={clump} offsetX={ox} offsetZ={oz} index={i} />;
+      })}
       <RiverPebbles rocks={rocks} />
       <Anemone />
       {editMode && (
         <>
-          {plants.slice(0, -1).map((clump, i) => (
-            <mesh
-              key={`handle-plant-${i}`}
-              position={[clump.x, substrateHeight(clump.x, clump.z) + 0.04, clump.z]}
-              onPointerDown={(e) => startDrag(`plant:${i}`, e)}
-            >
-              <sphereGeometry args={[0.024, 12, 10]} />
-              <meshBasicMaterial
-                color={selectedItem === `plant:${i}` ? '#e3a35c' : '#7fae4f'}
-                transparent
-                opacity={0.75}
-              />
-            </mesh>
-          ))}
+          {PLANTS.slice(0, -1).map((clump, i) => {
+            const [ox, oz] = plantOffsets[i] ?? [0, 0];
+            const px = clump.x + ox;
+            const pz = clump.z + oz;
+            return (
+              <mesh
+                key={`handle-plant-${i}`}
+                position={[px, substrateHeight(px, pz) + 0.04, pz]}
+                onPointerDown={(e) => startDrag(`plant:${i}`, e)}
+              >
+                <sphereGeometry args={[0.024, 12, 10]} />
+                <meshBasicMaterial
+                  color={selectedItem === `plant:${i}` ? '#e3a35c' : '#7fae4f'}
+                  transparent
+                  opacity={0.75}
+                />
+              </mesh>
+            );
+          })}
           {dragging && (
             <mesh
               rotation-x={-Math.PI / 2}

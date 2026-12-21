@@ -80,6 +80,7 @@ describe('water room reflection shader', () => {
     const material = createWaterSurfaceMaterial();
 
     expect(material.uniforms.uRoomReflection).toBe(waterUniforms.uRoomReflection);
+    expect(material.fragmentShader).toContain('if (uRoomReflectionStrength > 0.001)');
     expect(material.fragmentShader).toContain('textureCube(uRoomReflection');
     expect(material.fragmentShader).toContain('reflect(');
   });

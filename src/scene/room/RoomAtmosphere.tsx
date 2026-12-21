@@ -95,9 +95,10 @@ const SUNBEAM_FRAG = /* glsl */ `
 
   void main() {
     if (uOpacity <= 0.004) discard;
-    float along = smoothstep(0.0, 0.14, vUv.x) * pow(1.0 - smoothstep(0.18, 1.0, vUv.x), 1.65);
-    float across = sin(clamp(vUv.y, 0.0, 1.0) * 3.14159);
-    across = pow(across, 2.2);
+    float alongTail = max(1.0 - smoothstep(0.18, 1.0, vUv.x), 0.0);
+    float along = smoothstep(0.0, 0.14, vUv.x) * (alongTail > 0.0 ? pow(alongTail, 1.65) : 0.0);
+    float acrossBase = max(sin(clamp(vUv.y, 0.0, 1.0) * 3.14159), 0.0);
+    float across = acrossBase > 0.0 ? pow(acrossBase, 2.2) : 0.0;
     float streak = 0.78 + 0.22 * sin(vUv.y * 19.0);
     float alpha = along * across * streak * uOpacity;
     gl_FragColor = vec4(uColor * alpha, alpha);

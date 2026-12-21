@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, TANK_ORIGIN } from '../../config/scene';
 import { fishGrowth } from '../../sim/care';
-import { effectiveSpecies } from '../../sim/customization';
+import { effectiveSpecies, fishCountKey } from '../../sim/customization';
 import { FOOD_CAPACITY } from '../../sim/food';
 import { hungerSlump } from '../../sim/school';
 import { useAquarium } from '../../state/store';
@@ -71,7 +71,9 @@ const prepareGeometry = (scene: THREE.Object3D) => {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   if (mesh.geometry.index) geo.setIndex(mesh.geometry.index.clone());
-  geo = mergeVertices(geo, 1e-5);
+  const raw = geo;
+  geo = mergeVertices(raw, 1e-5);
+  raw.dispose();
   geo.computeBoundingBox();
   const box = geo.boundingBox!;
   const center = box.getCenter(new THREE.Vector3());
@@ -100,8 +102,13 @@ export const FishView = () => {
   const gltfs = useGLTF(FISH_URLS);
   const meshes = useRef<(SpeciesMesh | null)[]>([]);
   const { food } = simulation;
-  const customization = useAquarium((state) => state.customization);
-  const speciesList = useMemo(() => effectiveSpecies(customization), [customization]);
+  // Only rebuild fish geometry/materials when species counts change, never on hardscape drags.
+  const stockKey = useAquarium((state) => fishCountKey(state.customization));
+  const speciesList = useMemo(
+    () => effectiveSpecies(useAquarium.getState().customization),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stockKey]
+  );
 
   const assets = useMemo(
     () =>

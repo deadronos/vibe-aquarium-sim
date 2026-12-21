@@ -130,4 +130,11 @@ describe('underwater material patch', () => {
     expect(r).toBeGreaterThan(g);
     expect(r).toBeGreaterThan(b);
   });
+
+  it('guards against GLSL NaN/Inf in caustics, ray-box division, and normal normalization', () => {
+    const shader = compile(makeUnderwater(new THREE.MeshStandardMaterial(), { caustics: true }));
+    expect(shader.fragmentShader).not.toContain('pow(1.0 - clamp');
+    expect(shader.fragmentShader).toContain('vec3 safeRd = mix(rd,');
+    expect(shader.fragmentShader).toContain('uwNLen > 1e-5');
+  });
 });
